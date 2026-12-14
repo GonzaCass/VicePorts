@@ -93,6 +93,7 @@ const I18N = {
     openRepo: "Ver en GitHub",
     autoCheckLauncher: "Comprobar actualizaciones del launcher al iniciar",
     autoCheckPorts: "Comprobar actualizaciones de ports instalados al iniciar",
+    autoSetupOnLaunch: "Aplicar ajustes requeridos de GPU / NVIDIA Shader Heap la primera vez al jugar",
     portsUpdatesTitle: "Ports instalados y rutas",
     portsUpdatesSubtitle: "Las actualizaciones verifican SHA-256 y Windows Defender conservando partidas y caché.",
     checkAllPorts: "Comprobar todos los ports",
@@ -214,6 +215,7 @@ const I18N = {
     openRepo: "View on GitHub",
     autoCheckLauncher: "Automatically check launcher updates on startup",
     autoCheckPorts: "Automatically check installed port updates on startup",
+    autoSetupOnLaunch: "Auto-configure dedicated GPU & NVIDIA Shader Heap on first launch",
     portsUpdatesTitle: "Installed Ports & Paths",
     portsUpdatesSubtitle: "Updates verify SHA-256 and Windows Defender while preserving saves & cache.",
     checkAllPorts: "Check all ports",
@@ -414,7 +416,7 @@ const F10_CATALOG = [
 // ---------- App State ----------
 let app = {
   lang: "es",
-  version: "2.2.0",
+  version: "2.3.0",
   repo: "GonzaCass/VicePorts",
   cpu: { name: "", is_zen5: false, dagorhir_variant: "Universal" },
   lastCrash: null,
@@ -1038,6 +1040,7 @@ function renderUpdatesTab() {
   document.getElementById("launcherVersionLine").textContent = `Vice Ports v${app.version} · github.com/${app.repo}`;
   document.getElementById("chkAutoCheckLauncher").checked = app.state.AutoCheckLauncher !== false;
   document.getElementById("chkAutoCheckPorts").checked = app.state.AutoCheckPorts !== false;
+  document.getElementById("chkAutoSetupOnLaunch").checked = app.state.AutoSetupOnLaunch !== false;
   document.getElementById("settingsGamePath").textContent = app.state.Game || t("noGameSelected");
 
   // Launcher update status box & hero pill
@@ -1262,6 +1265,8 @@ window.__vpEvent = (kind, data) => {
     app.launcherUpdate = data;
     renderPortsStrip();
     renderUpdatesTab();
+  } else if (kind === "setup_status") {
+    setStatus(data.message || "", "busy");
   } else if (kind === "game_restarting") {
     setStatus(t("restartingGame"), "busy");
   } else if (kind === "game_exited") {
@@ -1682,6 +1687,10 @@ function bindEvents() {
   });
   document.getElementById("chkAutoCheckPorts").addEventListener("change", async (e) => {
     app.state.AutoCheckPorts = e.target.checked;
+    await persistState();
+  });
+  document.getElementById("chkAutoSetupOnLaunch").addEventListener("change", async (e) => {
+    app.state.AutoSetupOnLaunch = e.target.checked;
     await persistState();
   });
   document.getElementById("btnChooseGame").addEventListener("click", async () => {

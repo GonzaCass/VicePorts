@@ -300,19 +300,55 @@ fn handle_ipc_request(
                 let port_id = payload["port_id"].as_str().unwrap_or("vodka").to_string();
                 let ini_map: BTreeMap<String, String> =
                     serde_json::from_value(payload["ini"].clone()).unwrap_or_default();
-                let (profile, game_exe, auto_backup) = {
+                let (profile, game_exe, auto_backup, auto_setup, already_setup) = {
                     let mut st = state_arc.lock().unwrap();
                     if let Ok(updated) = serde_json::from_value::<LauncherState>(payload["state"].clone()) {
                         *st = updated;
                     }
                     st.selected = port_id.clone();
                     let _ = save_state(&st);
+                    let prof = st.profile(&port_id).clone();
+                    let exe_key = config::get_port_exe(&port_id, &prof.root)
+                        .to_string_lossy()
+                        .to_ascii_lowercase();
+                    let done = st.setup_done_exes.iter().any(|x| x.eq_ignore_ascii_case(&exe_key));
                     (
-                        st.profile(&port_id).clone(),
+                        prof,
                         st.game.clone(),
                         st.auto_backup_on_launch,
+                        st.auto_setup_on_launch,
+                        done,
                     )
                 };
+
+                // First-launch automatic GPU & NVIDIA Shader Heap setup (runs once per port exe!)
+                if auto_setup && !already_setup && !profile.root.is_empty() {
+                    let proxy_s = proxy.clone();
+                    let pid_s = port_id.clone();
+                    let setup_res = errors::ensure_first_launch_setup(
+                        &port_id,
+                        &profile.root,
+                        already_setup,
+                        move |msg| {
+                            emit_event(
+                                &proxy_s,
+                                "setup_status",
+                                json!({ "port_id": pid_s, "message": msg }),
+                            );
+                        },
+                    );
+                    if setup_res.nv_profile_ready && !setup_res.exe_key.is_empty() {
+                        let mut st = state_arc.lock().unwrap();
+                        if !st
+                            .setup_done_exes
+                            .iter()
+                            .any(|x| x.eq_ignore_ascii_case(&setup_res.exe_key))
+                        {
+                            st.setup_done_exes.push(setup_res.exe_key.clone());
+                            let _ = save_state(&st);
+                        }
+                    }
+                }
 
                 let child = prepare_and_spawn_port(&port_id, &profile, &game_exe, &ini_map, auto_backup)?;
                 let proxy_watch = proxy.clone();
@@ -634,7 +670,19 @@ fn handle_ipc_request(
             "apply_nvidia_profile" => {
                 let port_id = payload["port_id"].as_str().unwrap_or("vodka");
                 let root = state_arc.lock().unwrap().profile(port_id).root.clone();
+                let exe = config::get_port_exe(port_id, &root);
+                let _ = errors::ensure_high_perf_gpu_preference(&exe);
                 let msg = errors::apply_nvidia_shader_heap(port_id, &root)?;
+                let exe_key = exe.to_string_lossy().to_ascii_lowercase();
+                {
+                    let mut st = state_arc.lock().unwrap();
+                    if !exe_key.is_empty()
+                        && !st.setup_done_exes.iter().any(|x| x.eq_ignore_ascii_case(&exe_key))
+                    {
+                        st.setup_done_exes.push(exe_key);
+                        let _ = save_state(&st);
+                    }
+                }
                 Ok(json!({ "applied": true, "message": msg }))
             }
             "open_log_file" => {

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "2.2.0";
+pub const APP_VERSION: &str = "2.3.0";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
 pub const PORT_ORDER: [&str; 5] = ["vodka", "darner", "dagorhir", "gimzzy", "cnf"];
 
@@ -227,6 +227,10 @@ pub struct LauncherState {
     pub auto_check_launcher: bool,
     #[serde(rename = "AutoBackupOnLaunch", default = "default_true")]
     pub auto_backup_on_launch: bool,
+    #[serde(rename = "AutoSetupOnLaunch", default = "default_true")]
+    pub auto_setup_on_launch: bool,
+    #[serde(rename = "SetupDoneExes", default)]
+    pub setup_done_exes: Vec<String>,
     #[serde(rename = "CustomPresets", default)]
     pub custom_presets: Vec<CustomPreset>,
 }
@@ -245,6 +249,8 @@ impl Default for LauncherState {
             auto_check_ports: true,
             auto_check_launcher: true,
             auto_backup_on_launch: true,
+            auto_setup_on_launch: true,
+            setup_done_exes: Vec::new(),
             custom_presets: Vec::new(),
         }
     }

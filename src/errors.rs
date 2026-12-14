@@ -414,3 +414,267 @@ pub fn apply_nvidia_shader_heap(port_id: &str, port_root: &str) -> Result<String
         ))
     }
 }
+
+/// Returns true if the NVIDIA driver DLL (nvapi64.dll) is present on Windows.
+pub fn has_nvidia_driver() -> bool {
+    let sys_root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    Path::new(&sys_root)
+        .join("System32")
+        .join("nvapi64.dll")
+        .is_file()
+}
+
+/// Silently sets Windows per-app Graphics Preference to High Performance (dedicated GPU: GpuPreference=2;)
+/// under HKCU\Software\Microsoft\DirectX\UserGpuPreferences. Requires NO admin rights.
+/// Returns Ok(true) if newly written/updated, Ok(false) if already configured.
+pub fn ensure_high_perf_gpu_preference(exe: &Path) -> Result<bool, String> {
+    let exe_str = exe.to_string_lossy().to_string();
+    if exe_str.is_empty() {
+        return Ok(false);
+    }
+
+    unsafe {
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn RegCreateKeyExW(
+                hkey: isize,
+                lp_sub_key: *const u16,
+                reserved: u32,
+                lp_class: *const u16,
+                dw_options: u32,
+                sam_desired: u32,
+                lp_security_attributes: *const std::ffi::c_void,
+                phk_result: *mut isize,
+                lpdw_disposition: *mut u32,
+            ) -> i32;
+            fn RegQueryValueExW(
+                hkey: isize,
+                lp_value_name: *const u16,
+                lp_reserved: *const u32,
+                lp_type: *mut u32,
+                lp_data: *mut u8,
+                lpcb_data: *mut u32,
+            ) -> i32;
+            fn RegSetValueExW(
+                hkey: isize,
+                lp_value_name: *const u16,
+                reserved: u32,
+                dw_type: u32,
+                lp_data: *const u8,
+                cb_data: u32,
+            ) -> i32;
+            fn RegCloseKey(hkey: isize) -> i32;
+        }
+
+        const HKEY_CURRENT_USER: isize = -2147483647i32 as isize;
+        const KEY_READ_WRITE: u32 = 0x20019 | 0x20006;
+        const REG_SZ: u32 = 1;
+
+        let sub: Vec<u16> = "Software\\Microsoft\\DirectX\\UserGpuPreferences\0"
+            .encode_utf16()
+            .collect();
+        let val_name: Vec<u16> = format!("{}\0", exe_str).encode_utf16().collect();
+
+        let mut hkey: isize = 0;
+        let rc = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            sub.as_ptr(),
+            0,
+            std::ptr::null(),
+            0,
+            KEY_READ_WRITE,
+            std::ptr::null(),
+            &mut hkey,
+            std::ptr::null_mut(),
+        );
+        if rc != 0 {
+            return Err(format!("RegCreateKeyExW failed ({})", rc));
+        }
+
+        // Check existing value
+        let mut buf = [0u16; 512];
+        let mut cb = (buf.len() * 2) as u32;
+        let mut rtype = 0u32;
+        let qrc = RegQueryValueExW(
+            hkey,
+            val_name.as_ptr(),
+            std::ptr::null(),
+            &mut rtype,
+            buf.as_mut_ptr() as *mut u8,
+            &mut cb,
+        );
+        let existing = if qrc == 0 && rtype == REG_SZ && cb >= 2 {
+            let len = (cb as usize / 2).saturating_sub(1);
+            String::from_utf16_lossy(&buf[..len])
+        } else {
+            String::new()
+        };
+
+        if existing.contains("GpuPreference=2;") {
+            RegCloseKey(hkey);
+            return Ok(false);
+        }
+
+        let new_val = if existing.is_empty() {
+            "GpuPreference=2;".to_string()
+        } else if existing.contains("GpuPreference=") {
+            // Replace existing GpuPreference=X;
+            let parts: Vec<String> = existing
+                .split(';')
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    if p.starts_with("GpuPreference=") {
+                        "GpuPreference=2".to_string()
+                    } else {
+                        p.to_string()
+                    }
+                })
+                .collect();
+            format!("{};", parts.join(";"))
+        } else {
+            let trimmed = existing.trim_end_matches(';');
+            format!("{};GpuPreference=2;", trimmed)
+        };
+
+        let wide: Vec<u16> = format!("{}\0", new_val).encode_utf16().collect();
+        let src = RegSetValueExW(
+            hkey,
+            val_name.as_ptr(),
+            0,
+            REG_SZ,
+            wide.as_ptr() as *const u8,
+            (wide.len() * 2) as u32,
+        );
+        RegCloseKey(hkey);
+        if src != 0 {
+            return Err(format!("RegSetValueExW failed ({})", src));
+        }
+        Ok(true)
+    }
+}
+
+/// Fast non-elevated check whether the NVIDIA Shader Heap profile is already set for this port.
+pub fn is_nvidia_shader_heap_configured(port_id: &str, port_root: &str) -> bool {
+    if !has_nvidia_driver() {
+        return true;
+    }
+    let exe = get_port_exe(port_id, port_root);
+    if !exe.is_file() {
+        return true;
+    }
+
+    match port_id {
+        "vodka" => {
+            // vodka.exe nvprofile returns 0 (set) or 3 (already set / nothing to do); 2 means needs admin
+            Command::new(&exe)
+                .arg("nvprofile")
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .map(|o| matches!(o.status.code(), Some(0) | Some(3)))
+                .unwrap_or(true)
+        }
+        "gimzzy" => {
+            let nv_script = Path::new(port_root).join("bin").join("nvidia-profile.ps1");
+            if !nv_script.is_file() {
+                return true;
+            }
+            Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    &nv_script.to_string_lossy(),
+                    "-Status",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(true)
+        }
+        "darner" | "dagorhir" | "cnf" => {
+            // `nv-profile` without flags prints current status cleanly without admin
+            match Command::new(&exe)
+                .arg("nv-profile")
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+            {
+                Ok(out) => {
+                    let combined = format!(
+                        "{}\n{}",
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    )
+                    .to_ascii_lowercase();
+                    combined.contains("0x80000000")
+                        || combined.contains("0x40000000")
+                        || combined.contains("2048 mib")
+                        || combined.contains("1024 mib")
+                        || combined.contains("2048 mb")
+                        || combined.contains("nothing to do")
+                        || combined.contains("not an nvidia")
+                }
+                Err(_) => true,
+            }
+        }
+        _ => true,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FirstLaunchSetupResult {
+    pub exe_key: String,
+    pub gpu_pref_applied: bool,
+    pub nv_profile_applied: bool,
+    pub nv_profile_ready: bool,
+    pub note: String,
+}
+
+/// Ensures dedicated GPU preference (no admin) and NVIDIA Shader Heap profile (UAC only once if missing)
+/// are configured before first launch of a port executable.
+pub fn ensure_first_launch_setup<F>(
+    port_id: &str,
+    port_root: &str,
+    already_marked: bool,
+    mut on_status: F,
+) -> FirstLaunchSetupResult
+where
+    F: FnMut(&str),
+{
+    let exe = get_port_exe(port_id, port_root);
+    let exe_key = exe.to_string_lossy().to_ascii_lowercase();
+    let mut res = FirstLaunchSetupResult {
+        exe_key,
+        gpu_pref_applied: false,
+        nv_profile_applied: false,
+        nv_profile_ready: true,
+        note: String::new(),
+    };
+
+    if already_marked || !exe.is_file() {
+        return res;
+    }
+
+    // 1. High-Performance Dedicated GPU preference (silent, instant, no UAC)
+    if let Ok(changed) = ensure_high_perf_gpu_preference(&exe) {
+        res.gpu_pref_applied = changed;
+    }
+
+    // 2. NVIDIA Shader Heap driver profile (only on NVIDIA PCs & only if not already set!)
+    if has_nvidia_driver() && !is_nvidia_shader_heap_configured(port_id, port_root) {
+        on_status("Applying required NVIDIA Shader Heap profile (first-time setup, accept UAC)...");
+        match apply_nvidia_shader_heap(port_id, port_root) {
+            Ok(_) => {
+                res.nv_profile_applied = true;
+                res.nv_profile_ready = true;
+            }
+            Err(e) => {
+                // Do not block launching if user declined UAC, just record warning & don't mark done
+                res.nv_profile_ready = false;
+                res.note = e;
+            }
+        }
+    }
+
+    res
+}
