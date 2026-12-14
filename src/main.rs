@@ -2,6 +2,7 @@
 
 mod config;
 mod display;
+mod errors;
 mod ini;
 mod launcher;
 mod saves;
@@ -365,12 +366,19 @@ fn handle_ipc_request(
                         let updated_ini = read_settings_ini(&profile_watch.data);
                         let updated_saves = inspect_saves(&port_watch, &profile_watch.data);
                         let updated_backups = list_all_backups();
+                        let error_info = if code != 0 {
+                            let lp = errors::latest_log_path(&port_watch);
+                            Some(errors::translate_exit_code(code, &port_watch, &lp))
+                        } else {
+                            None
+                        };
                         emit_event(
                             &proxy_watch,
                             "game_exited",
                             json!({
                                 "port_id": port_watch,
                                 "exit_code": code,
+                                "error_info": error_info,
                                 "ini": updated_ini,
                                 "saves": updated_saves,
                                 "backups": updated_backups,
@@ -609,6 +617,11 @@ fn handle_ipc_request(
                         let _ = std::fs::create_dir_all(&p);
                         p.to_string_lossy().to_string()
                     }
+                    "logs" => {
+                        let p = errors::logs_dir();
+                        let _ = std::fs::create_dir_all(&p);
+                        p.to_string_lossy().to_string()
+                    }
                     "game" => Path::new(&st.game)
                         .parent()
                         .map(|p| p.to_string_lossy().to_string())
@@ -616,6 +629,28 @@ fn handle_ipc_request(
                     _ => String::new(),
                 };
                 open_folder_in_explorer(&target)?;
+                Ok(json!({ "opened": true }))
+            }
+            "apply_nvidia_profile" => {
+                let port_id = payload["port_id"].as_str().unwrap_or("vodka");
+                let root = state_arc.lock().unwrap().profile(port_id).root.clone();
+                let msg = errors::apply_nvidia_shader_heap(port_id, &root)?;
+                Ok(json!({ "applied": true, "message": msg }))
+            }
+            "open_log_file" => {
+                let port_id = payload["port_id"].as_str().unwrap_or("vodka");
+                let path = payload["path"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| errors::latest_log_path(port_id));
+                if !path.is_file() {
+                    return Err("No session log exists yet for this port.".to_string());
+                }
+                std::process::Command::new("notepad.exe")
+                    .arg(&path)
+                    .spawn()
+                    .map_err(|e| format!("Failed opening log: {}", e))?;
                 Ok(json!({ "opened": true }))
             }
             "open_url" => {

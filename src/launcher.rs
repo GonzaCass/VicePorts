@@ -1,11 +1,12 @@
 use crate::config::{find_port, get_port_exe, PortProfile};
+use crate::errors::{latest_log_path, logs_dir};
 use crate::ini::write_settings_ini;
 use crate::saves::{create_backup, inspect_saves};
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
@@ -99,6 +100,10 @@ pub fn enable_firewall_block(exe: &Path) -> Result<(), String> {
         return Err("Could not enable outbound firewall block.".to_string());
     }
     Ok(())
+}
+
+pub fn base64_encode_pub(input: &[u8]) -> String {
+    base64_encode(input)
 }
 
 fn base64_encode(input: &[u8]) -> String {
@@ -356,6 +361,14 @@ pub fn prepare_and_spawn_port(
     }
 
     let mut cmd = build_port_command(id, profile, game_exe, ini_settings);
+    let _ = fs::create_dir_all(logs_dir());
+    let log_file_path = latest_log_path(id);
+    if let Ok(out_file) = File::create(&log_file_path) {
+        if let Ok(err_file) = out_file.try_clone() {
+            cmd.stdout(Stdio::from(out_file));
+            cmd.stderr(Stdio::from(err_file));
+        }
+    }
     cmd.spawn()
         .map_err(|e| format!("Failed to start {}: {}", id, e))
 }

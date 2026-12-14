@@ -18,7 +18,7 @@
           <div class="brand-text">
             <div class="brand-row">
               <h1>VICE PORTS</h1>
-              <span class="version-pill" id="appVersionBadge">v2.1.0</span>
+              <span class="version-pill" id="appVersionBadge">v2.2.0</span>
               <span class="launcher-update-pill hidden" id="launcherUpdatePill"></span>
             </div>
             <p class="game-path-line" id="heroGamePath">—</p>
@@ -468,6 +468,31 @@
       <div class="modal-actions">
         <button class="ghost-btn small-btn" id="btnCancelPresetModal" data-i18n="cancel">Cancelar</button>
         <button class="primary-btn small-btn" id="btnConfirmPresetModal" data-i18n="save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL FOR CRASH DIAGNOSTICS / TRANSLATED PORT ERRORS -->
+  <div class="modal-backdrop hidden" id="crashModal">
+    <div class="modal-card crash-modal-card">
+      <div class="crash-head">
+        <div>
+          <span class="mini-badge badge-danger" id="crashSymBadge">DXGI_ERROR_DEVICE_REMOVED</span>
+          <span class="version-pill" id="crashHexBadge">0x887A0005</span>
+        </div>
+        <button class="ghost-btn small-btn" id="btnCloseCrashModal">✕</button>
+      </div>
+      <h3 id="crashTitle">—</h3>
+      <p class="muted" id="crashDetail">—</p>
+      <ul class="crash-tips" id="crashTips"></ul>
+      <div class="crash-log-wrap hidden" id="crashLogWrap">
+        <span class="path-label" data-i18n="logExcerptLabel">Últimas líneas del log</span>
+        <pre class="crash-log-pre" id="crashLogTail"></pre>
+      </div>
+      <div class="modal-actions">
+        <button class="primary-btn small-btn hidden" id="btnCrashApplyNv" data-i18n="applyNvProfile">Aplicar perfil NVIDIA Shader Heap (Admin)</button>
+        <button class="secondary-btn small-btn" id="btnCrashOpenLog" data-i18n="openFullLog">Abrir log completo</button>
+        <button class="ghost-btn small-btn" id="btnCrashOk" data-i18n="close">Cerrar</button>
       </div>
     </div>
   </div>

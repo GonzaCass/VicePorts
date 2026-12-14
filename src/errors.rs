@@ -1,0 +1,416 @@
+use crate::config::{get_port_exe, root_state_dir};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranslatedExitError {
+    pub exit_code: i32,
+    pub hex_code: String,
+    pub symbolic: String,
+    pub title_es: String,
+    pub title_en: String,
+    pub detail_es: String,
+    pub detail_en: String,
+    pub tips_es: Vec<String>,
+    pub tips_en: Vec<String>,
+    pub suggest_nvprofile: bool,
+    pub log_path: String,
+    pub log_tail: String,
+}
+
+pub fn logs_dir() -> PathBuf {
+    root_state_dir().join("logs")
+}
+
+pub fn latest_log_path(port_id: &str) -> PathBuf {
+    logs_dir().join(format!("{}-latest.log", port_id))
+}
+
+pub fn translate_exit_code(
+    exit_code: i32,
+    port_id: &str,
+    log_path: &Path,
+) -> TranslatedExitError {
+    let u = exit_code as u32;
+    let hex_code = format!("0x{:08X}", u);
+    let log_tail = extract_log_highlights(log_path);
+    let low_tail = log_tail.to_ascii_lowercase();
+
+    let (symbolic, title_es, title_en, detail_es, detail_en, mut tips_es, mut tips_en, mut suggest_nv) =
+        match u {
+            0x887A0005 => (
+                "DXGI_ERROR_DEVICE_REMOVED",
+                "GPU desconectada o driver reiniciado (DXGI Device Removed)",
+                "GPU driver crash or reset (DXGI Device Removed)",
+                "Windows reinició el controlador gráfico (TDR) mientras el port ejecutaba Direct3D 12.",
+                "Windows reset the graphics driver (TDR) while the port was rendering Direct3D 12.",
+                vec![
+                    "Aplica el perfil NVIDIA Shader Heap (botón abajo) si usas GPU NVIDIA.",
+                    "Asegúrate de jugar desde tu monitor físico y no por Escritorio Remoto (RDP).",
+                    "Verifica en Configuración de Windows → Gráficos que el port use tu GPU dedicada (RTX) y no la integrada.",
+                    "Si el error ocurrió al cargar texturas o Ray Tracing, baja el preset o activa '1 level down' en Detalle de texturas.",
+                ],
+                vec![
+                    "Apply the NVIDIA Shader Heap driver profile (button below) on NVIDIA GPUs.",
+                    "Launch on your physical display rather than over Windows Remote Desktop (RDP).",
+                    "Make sure Windows Graphics settings assign your dedicated GPU (not the integrated GPU) to the port.",
+                    "If VRAM filled up, try a lower preset or set Texture Detail to '1 level down'.",
+                ],
+                true,
+            ),
+            0x887A0006 => (
+                "DXGI_ERROR_DEVICE_HUNG",
+                "La GPU dejó de responder (DXGI Device Hung)",
+                "GPU stopped responding (DXGI Device Hung)",
+                "Un shader o pase de Ray Tracing tardó demasiado y Windows abortó el dispositivo gráfico.",
+                "A shader or Ray Tracing pass took too long and triggered a Windows GPU timeout (TDR).",
+                vec![
+                    "Aplica el perfil NVIDIA Shader Heap (botón abajo) y actualiza el driver de video.",
+                    "Prueba reducir calidad de Ray Tracing / Sombras suaves o desactivar Ray Reconstruction.",
+                    "Si tenés overclock/undervolt en la GPU, probá valores de fábrica.",
+                ],
+                vec![
+                    "Apply the NVIDIA Shader Heap profile (button below) and update your GPU driver.",
+                    "Try lowering Ray Tracing / Soft Shadows or disabling Ray Reconstruction.",
+                    "Reset any GPU overclock/undervolt to stock clocks.",
+                ],
+                true,
+            ),
+            0x887A0007 => (
+                "DXGI_ERROR_DEVICE_RESET",
+                "Controlador de video reiniciado (DXGI Device Reset)",
+                "Graphics device reset (DXGI Device Reset)",
+                "El dispositivo Direct3D 12 se reinició por un comando inválido o falta de memoria de video.",
+                "The Direct3D 12 device was reset due to a malformed command or VRAM pressure.",
+                vec![
+                    "Aplica el perfil NVIDIA Shader Heap y prueba en perfil Xbox Series S.",
+                    "Cierra overlays externos (MSI Afterburner/RTSS, Discord overlay) y volvé a intentar.",
+                ],
+                vec![
+                    "Apply the NVIDIA Shader Heap profile and try the Xbox Series S profile.",
+                    "Close third-party overlays (Afterburner/RTSS, Discord overlay) and retry.",
+                ],
+                true,
+            ),
+            0x887A0001 => (
+                "DXGI_ERROR_INVALID_CALL",
+                "Llamada gráfica inválida (DXGI Invalid Call)",
+                "Invalid DXGI call (DXGI_ERROR_INVALID_CALL)",
+                "La cadena de intercambio (swapchain), resolución, HDR o adaptador de pantalla no fue aceptado por Direct3D 12.",
+                "The swapchain, resolution, HDR mode, or display adapter was rejected by Direct3D 12.",
+                vec![
+                    "Prueba con resolución 'Original' y desactiva HDR10 temporalmente.",
+                    "Evita iniciar el juego dentro de una sesión de Escritorio Remoto (RDP).",
+                ],
+                vec![
+                    "Try 'Original' resolution and temporarily disable HDR10.",
+                    "Avoid launching inside a Windows Remote Desktop (RDP) session.",
+                ],
+                false,
+            ),
+            0x887A0004 => (
+                "DXGI_ERROR_UNSUPPORTED",
+                "Función gráfica no soportada (DXGI Unsupported)",
+                "Unsupported graphics feature (DXGI_ERROR_UNSUPPORTED)",
+                "El adaptador gráfico elegido no soporta una función requerida (Enhanced Barriers, SM 6.6 o DXR).",
+                "The selected GPU adapter lacks a required D3D12 feature (Enhanced Barriers, SM 6.6, or DXR).",
+                vec![
+                    "Comprueba que el port esté usando tu GPU dedicada y no la integrada de la CPU.",
+                    "Actualiza Windows y los drivers de tu tarjeta gráfica.",
+                ],
+                vec![
+                    "Ensure the port runs on your dedicated GPU rather than the CPU integrated graphics.",
+                    "Update Windows and your graphics driver.",
+                ],
+                false,
+            ),
+            0x887A0020 => (
+                "DXGI_ERROR_DRIVER_INTERNAL_ERROR",
+                "Error interno del driver gráfico (DXGI Driver Internal Error)",
+                "Internal graphics driver error",
+                "El controlador de video reportó un fallo interno inesperado.",
+                "The graphics driver encountered an internal error.",
+                vec![
+                    "Aplica el perfil NVIDIA Shader Heap y considera actualizar o reinstalar limpio el driver GPU.",
+                ],
+                vec![
+                    "Apply the NVIDIA Shader Heap profile and consider a clean GPU driver update.",
+                ],
+                true,
+            ),
+            0x8007000E => (
+                "E_OUTOFMEMORY",
+                "Memoria RAM o VRAM insuficiente (Out of Memory)",
+                "Out of RAM or VRAM (E_OUTOFMEMORY)",
+                "El sistema se quedó sin memoria física, archivo de paginación (pagefile) o VRAM.",
+                "The system ran out of physical RAM, Windows pagefile, or GPU VRAM.",
+                vec![
+                    "Aumenta el archivo de paginación (pagefile) de Windows a al menos 32 GB.",
+                    "Usa el preset 'Máximo Rendimiento (8 GB VRAM)' o baja Detalle de texturas.",
+                ],
+                vec![
+                    "Increase the Windows pagefile size to at least 32 GB.",
+                    "Switch to the 'Max Performance (8 GB VRAM)' preset or lower Texture Detail.",
+                ],
+                false,
+            ),
+            0xC0000005 => (
+                "STATUS_ACCESS_VIOLATION",
+                "Violación de acceso a memoria (Access Violation)",
+                "Memory access violation (0xC0000005)",
+                "El port o el juego intentó leer/escribir una dirección de memoria inválida.",
+                "The port or title attempted an invalid memory read/write.",
+                vec![
+                    "Si tenés mods (.asi/.dll) instalados, probá desactivarlos temporalmente.",
+                    "Actualiza el port a la última versión o probá limpiar la caché de shaders si el crash es inmediato.",
+                ],
+                vec![
+                    "If you have .asi/.dll mods installed, test with mods disabled.",
+                    "Update the port to the latest release or clear the shader cache if it crashes immediately.",
+                ],
+                false,
+            ),
+            0xC000001D => (
+                "STATUS_ILLEGAL_INSTRUCTION",
+                "Instrucción de CPU no soportada (Illegal Instruction)",
+                "Unsupported CPU instruction (0xC000001D)",
+                "El ejecutable intentó usar una instrucción de CPU que este procesador no soporta (ej. build Zen 5 en CPU no-Zen 5, o falta AVX2).",
+                "The binary executed an instruction unsupported by this CPU (e.g. Zen 5 build on a non-Zen 5 CPU, or missing AVX2).",
+                vec![
+                    "Si usas Dagorhir en un CPU que no es AMD Zen 5, descarga la variante Universal.",
+                ],
+                vec![
+                    "If using Dagorhir on a non-Zen 5 CPU, use the Universal build.",
+                ],
+                false,
+            ),
+            0xC0000135 => (
+                "STATUS_DLL_NOT_FOUND",
+                "Falta una librería DLL requerida (DLL Not Found)",
+                "Required DLL missing (0xC0000135)",
+                "No se encontró una DLL necesaria (D3D12Core.dll, Visual C++ Runtime, SDL3, DLSS o FSR).",
+                "A required runtime DLL was not found (D3D12Core.dll, VC++ Runtime, SDL3, DLSS, or FSR).",
+                vec![
+                    "Usa el botón 'Actualizar port' para descargar/reparar las librerías del port.",
+                    "Verifica tener instalado Microsoft Visual C++ Redistributable x64.",
+                ],
+                vec![
+                    "Click 'Update port' to download/repair the port runtimes.",
+                    "Make sure Microsoft Visual C++ x64 Redistributable is installed.",
+                ],
+                false,
+            ),
+            0xC00000FD => (
+                "STATUS_STACK_OVERFLOW",
+                "Desbordamiento de pila (Stack Overflow)",
+                "Stack overflow (0xC00000FD)",
+                "Un hilo del juego o del traductor agotó su pila de ejecución.",
+                "A game or compatibility layer thread exhausted its call stack.",
+                vec![
+                    "Actualiza el port a la última versión y revisa el log abajo para reportar el fallo.",
+                ],
+                vec![
+                    "Update the port to the latest version and check the log below.",
+                ],
+                false,
+            ),
+            0xC0000409 => (
+                "STATUS_STACK_BUFFER_OVERRUN",
+                "Aborto de seguridad del proceso (Fast-Fail 0xC0000409)",
+                "Process security abort (STATUS_STACK_BUFFER_OVERRUN)",
+                "Un controlador, librería DLSS/FSR o módulo interno abortó abruptamente el proceso.",
+                "A driver, DLSS/FSR library, or internal check triggered a fast-fail abort.",
+                vec![
+                    "Prueba desactivar temporalmente Frame Generation o Ray Reconstruction en Ajustes F10.",
+                    "Revisa las últimas líneas del log abajo para ver qué librería falló.",
+                ],
+                vec![
+                    "Try temporarily disabling Frame Generation or Ray Reconstruction in F10 Settings.",
+                    "Check the log lines below to see which library failed.",
+                ],
+                false,
+            ),
+            0xC0000374 => (
+                "STATUS_HEAP_CORRUPTION",
+                "Corrupción de memoria dinámica (Heap Corruption)",
+                "Heap corruption (0xC0000374)",
+                "Se detectó corrupción en el heap de memoria durante la ejecución.",
+                "Heap corruption was detected during execution.",
+                vec![
+                    "Cierra overlays de terceros y prueba actualizar el port.",
+                ],
+                vec![
+                    "Close third-party overlays and update the port.",
+                ],
+                false,
+            ),
+            0xC000013A => (
+                "STATUS_CONTROL_C_EXIT",
+                "Proceso cerrado manualmente (Ctrl+C / Terminado)",
+                "Process terminated manually (0xC000013A)",
+                "El proceso del port fue interrumpido externamente.",
+                "The port process was terminated externally.",
+                vec![],
+                vec![],
+                false,
+            ),
+            101 => (
+                "RUST_PANIC",
+                "Error interno del port (Rust Panic — código 101)",
+                "Internal port panic (Rust exit code 101)",
+                "El runtime del port encontró un error fatal inesperado y se detuvo.",
+                "The port runtime hit an unexpected fatal error (Rust panic).",
+                vec![
+                    "Revisa el extracto del log abajo para ver el mensaje exacto del fallo.",
+                    "Si menciona D3D12 / shader heap / device removed, aplica el perfil NVIDIA Shader Heap.",
+                ],
+                vec![
+                    "Check the log snippet below for the exact panic message.",
+                    "If it mentions D3D12 / shader heap / device removed, apply the NVIDIA Shader Heap profile.",
+                ],
+                false,
+            ),
+            _ => (
+                "PORT_EXIT_ERROR",
+                "El port cerró con un error inesperado",
+                "Port exited with an unexpected error",
+                "El ejecutable del port terminó con un código de salida distinto de cero.",
+                "The port executable terminated with a non-zero exit code.",
+                vec![
+                    "Revisa el extracto del log abajo para identificar la causa exacta.",
+                    "Prueba actualizar el port o verificar las rutas en Actualizaciones y Rutas.",
+                ],
+                vec![
+                    "Inspect the log excerpt below to identify the exact cause.",
+                    "Try updating the port or verifying paths in Updates & Paths.",
+                ],
+                false,
+            ),
+        };
+
+    // Enrich tips based on actual log content!
+    if low_tail.contains("nvprofile") || low_tail.contains("shader heap") || low_tail.contains("device_removed") || low_tail.contains("887a0005") {
+        suggest_nv = true;
+    }
+    if low_tail.contains("nvngx_dlssd") || low_tail.contains("ray reconstruction") {
+        tips_es.insert(0, "El log menciona Ray Reconstruction / nvngx_dlssd.dll: desactívalo en F10 o descarga los runtimes.");
+        tips_en.insert(0, "The log mentions Ray Reconstruction / nvngx_dlssd.dll: disable it in F10 or download runtimes.");
+    }
+    if low_tail.contains("out of memory") || low_tail.contains("pagefile") || low_tail.contains("commit") {
+        tips_es.insert(0, "El log indica falta de memoria/pagefile: amplía el archivo de paginación de Windows o reduce VRAM.");
+        tips_en.insert(0, "The log reports low memory/pagefile: increase Windows pagefile or lower VRAM usage.");
+    }
+
+    // Only suggest nvprofile on ports that support it
+    if port_id == "gimzzy" {
+        // Gimzzy uses nvidia-profile.cmd; still supported!
+    }
+
+    TranslatedExitError {
+        exit_code,
+        hex_code,
+        symbolic: symbolic.to_string(),
+        title_es: title_es.to_string(),
+        title_en: title_en.to_string(),
+        detail_es: detail_es.to_string(),
+        detail_en: detail_en.to_string(),
+        tips_es: tips_es.into_iter().map(String::from).collect(),
+        tips_en: tips_en.into_iter().map(String::from).collect(),
+        suggest_nvprofile: suggest_nv,
+        log_path: log_path.to_string_lossy().to_string(),
+        log_tail,
+    }
+}
+
+pub fn extract_log_highlights(log_path: &Path) -> String {
+    let Ok(raw) = fs::read_to_string(log_path) else {
+        return String::new();
+    };
+    let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    // Prefer error/panic/fatal lines near the end, plus the last 12 lines
+    let mut picked: Vec<&str> = Vec::new();
+    let tail_start = lines.len().saturating_sub(60);
+    for &line in &lines[tail_start..] {
+        let low = line.to_ascii_lowercase();
+        if low.contains("error")
+            || low.contains("panic")
+            || low.contains("fatal")
+            || low.contains("dxgi")
+            || low.contains("device_removed")
+            || low.contains("failed")
+            || low.contains("shader heap")
+            || low.contains("warn")
+        {
+            picked.push(line);
+        }
+    }
+    let slice: Vec<&str> = if picked.len() >= 3 {
+        picked.into_iter().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect()
+    } else {
+        lines.into_iter().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect()
+    };
+    slice.join("\n")
+}
+
+/// Apply the NVIDIA Shader Heap driver profile (elevated via UAC) for the selected port.
+pub fn apply_nvidia_shader_heap(port_id: &str, port_root: &str) -> Result<String, String> {
+    if port_root.is_empty() {
+        return Err("Port folder is not configured.".to_string());
+    }
+    let exe = get_port_exe(port_id, port_root);
+    if !exe.is_file() {
+        return Err(format!("Port executable not found: {}", exe.display()));
+    }
+
+    let safe_exe = exe.to_string_lossy().replace('\'', "''");
+    let ps_inner = match port_id {
+        "vodka" => format!("& '{safe_exe}' nvprofile; exit $LASTEXITCODE"),
+        "darner" | "dagorhir" | "cnf" => {
+            format!("& '{safe_exe}' nv-profile --mb 2048; exit $LASTEXITCODE")
+        }
+        "gimzzy" => {
+            let nv_script = Path::new(port_root).join("bin").join("nvidia-profile.ps1");
+            if nv_script.is_file() {
+                let s = nv_script.to_string_lossy().replace('\'', "''");
+                format!("& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '{s}'; exit $LASTEXITCODE")
+            } else {
+                format!("& '{safe_exe}' nv-profile --mb 2048; exit $LASTEXITCODE")
+            }
+        }
+        _ => format!("& '{safe_exe}' nvprofile; exit $LASTEXITCODE"),
+    };
+
+    let utf16: Vec<u8> = ps_inner
+        .encode_utf16()
+        .flat_map(|u| u.to_le_bytes())
+        .collect();
+    let encoded = crate::launcher::base64_encode_pub(&utf16);
+    let wrapper = format!(
+        "$p = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile -EncodedCommand {encoded}' -Verb RunAs -WindowStyle Hidden -PassThru -Wait; exit $p.ExitCode"
+    );
+
+    let st = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", &wrapper])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| format!("Failed requesting administrator elevation: {}", e))?;
+
+    let code = st.code().unwrap_or(1);
+    // vodka nvprofile: 0 = set, 3 = already set / nothing to do
+    if code == 0 || code == 3 {
+        Ok("NVIDIA Shader Heap profile applied successfully.".to_string())
+    } else {
+        Err(format!(
+            "NVIDIA profile command returned exit code {} (UAC cancelled or no NVIDIA GPU).",
+            code
+        ))
+    }
+}

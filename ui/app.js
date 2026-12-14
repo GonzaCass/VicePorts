@@ -146,6 +146,13 @@ const I18N = {
     confirmDeleteBackup: "¿Eliminar este backup permanentemente?",
     iniSyncedTo: "Sincronizado con",
     customBadge: "PROPIO",
+    logExcerptLabel: "Últimas líneas del log",
+    applyNvProfile: "Aplicar perfil NVIDIA Shader Heap (Admin)",
+    nvProfileShort: "NVIDIA Shader Heap",
+    openFullLog: "Abrir log completo",
+    openLogShort: "Ver log",
+    close: "Cerrar",
+    nvAppliedOk: "Perfil NVIDIA Shader Heap aplicado correctamente.",
   },
   en: {
     checkUpdates: "Check updates",
@@ -260,6 +267,13 @@ const I18N = {
     confirmDeleteBackup: "Permanently delete this backup?",
     iniSyncedTo: "Synced with",
     customBadge: "CUSTOM",
+    logExcerptLabel: "Recent log lines",
+    applyNvProfile: "Apply NVIDIA Shader Heap Profile (Admin)",
+    nvProfileShort: "NVIDIA Shader Heap",
+    openFullLog: "Open full log",
+    openLogShort: "View log",
+    close: "Close",
+    nvAppliedOk: "NVIDIA Shader Heap profile applied successfully.",
   },
 };
 
@@ -400,9 +414,10 @@ const F10_CATALOG = [
 // ---------- App State ----------
 let app = {
   lang: "es",
-  version: "2.1.0",
+  version: "2.2.0",
   repo: "GonzaCass/VicePorts",
   cpu: { name: "", is_zen5: false, dagorhir_variant: "Universal" },
+  lastCrash: null,
   state: null,
   monitors: [],
   presets: [],
@@ -1085,6 +1100,8 @@ function renderUpdatesTab() {
         </div>
         <div class="row-actions">
           <button class="primary-btn small-btn btn-upd-port">${p.Root ? t("btnUpdatePort") : t("btnDownloadPort")}</button>
+          ${p.Root ? `<button class="secondary-btn small-btn btn-nv-prof">${t("nvProfileShort")}</button>` : ""}
+          ${p.Root ? `<button class="ghost-btn small-btn btn-open-log">${t("openLogShort")}</button>` : ""}
           <button class="secondary-btn small-btn btn-pick-root">${t("choosePortDir")}</button>
           <button class="ghost-btn small-btn btn-pick-data">${t("chooseDataDir")}</button>
           <button class="ghost-btn small-btn btn-pick-cache">${t("chooseCacheDir")}</button>
@@ -1097,6 +1114,16 @@ function renderUpdatesTab() {
       </div>
     `;
     card.querySelector(".btn-upd-port").addEventListener("click", () => triggerPortUpdate(id));
+    const nvBtn = card.querySelector(".btn-nv-prof");
+    if (nvBtn) {
+      nvBtn.addEventListener("click", () => runNvidiaProfile(id));
+    }
+    const logBtn = card.querySelector(".btn-open-log");
+    if (logBtn) {
+      logBtn.addEventListener("click", () => {
+        invoke("open_log_file", { port_id: id }).catch((e) => setStatus(e.message, "error"));
+      });
+    }
     card.querySelector(".btn-pick-root").addEventListener("click", async () => {
       try {
         const res = await invoke("choose_port", { port_id: id });
@@ -1245,11 +1272,57 @@ window.__vpEvent = (kind, data) => {
     renderAll();
     if (data.exit_code === 0) {
       setStatus(t("gameClosedOk"));
+    } else if (data.error_info) {
+      const ei = data.error_info;
+      const title = app.lang === "es" ? ei.title_es : ei.title_en;
+      setStatus(`${title} (${ei.symbolic} · ${ei.hex_code})`, "error");
+      showCrashModal(data.port_id, ei);
     } else {
       setStatus(`${t("gameClosedErr")} ${data.exit_code}.`, "error");
     }
   }
 };
+
+function showCrashModal(portId, ei) {
+  app.lastCrash = { portId, ei };
+  document.getElementById("crashSymBadge").textContent = ei.symbolic || "PORT_ERROR";
+  document.getElementById("crashHexBadge").textContent = `${ei.hex_code} (${ei.exit_code})`;
+  document.getElementById("crashTitle").textContent =
+    `${PORT_NAMES[portId] || portId}: ${app.lang === "es" ? ei.title_es : ei.title_en}`;
+  document.getElementById("crashDetail").textContent =
+    app.lang === "es" ? ei.detail_es : ei.detail_en;
+
+  const tipsEl = document.getElementById("crashTips");
+  tipsEl.innerHTML = "";
+  const tips = app.lang === "es" ? ei.tips_es : ei.tips_en;
+  for (const tip of tips || []) {
+    const li = document.createElement("li");
+    li.textContent = tip;
+    tipsEl.appendChild(li);
+  }
+
+  const logWrap = document.getElementById("crashLogWrap");
+  if (ei.log_tail && ei.log_tail.trim()) {
+    document.getElementById("crashLogTail").textContent = ei.log_tail;
+    logWrap.classList.remove("hidden");
+  } else {
+    logWrap.classList.add("hidden");
+  }
+
+  const nvBtn = document.getElementById("btnCrashApplyNv");
+  nvBtn.classList.toggle("hidden", !ei.suggest_nvprofile);
+  document.getElementById("crashModal").classList.remove("hidden");
+}
+
+async function runNvidiaProfile(portId) {
+  try {
+    setStatus("Applying NVIDIA Shader Heap profile (UAC)...", "busy");
+    await invoke("apply_nvidia_profile", { port_id: portId });
+    setStatus(`${PORT_NAMES[portId]}: ${t("nvAppliedOk")}`);
+  } catch (err) {
+    setStatus(err.message, "error");
+  }
+}
 
 // ---------- Wire DOM Listeners ----------
 function bindEvents() {
@@ -1476,6 +1549,22 @@ function bindEvents() {
     document.getElementById("presetModal").classList.add("hidden");
     renderPresets();
     setStatus(`Preset saved: ${name}`);
+  });
+
+  // Crash Diagnostics Modal buttons
+  const closeCrash = () => document.getElementById("crashModal").classList.add("hidden");
+  document.getElementById("btnCloseCrashModal").addEventListener("click", closeCrash);
+  document.getElementById("btnCrashOk").addEventListener("click", closeCrash);
+  document.getElementById("btnCrashApplyNv").addEventListener("click", async () => {
+    if (!app.lastCrash) return;
+    await runNvidiaProfile(app.lastCrash.portId);
+  });
+  document.getElementById("btnCrashOpenLog").addEventListener("click", () => {
+    if (!app.lastCrash) return;
+    invoke("open_log_file", {
+      port_id: app.lastCrash.portId,
+      path: app.lastCrash.ei.log_path || "",
+    }).catch((e) => setStatus(e.message, "error"));
   });
 
   // F10 Toolbar
