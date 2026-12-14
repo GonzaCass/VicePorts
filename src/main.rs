@@ -85,29 +85,39 @@ fn emit_event(proxy: &EventLoopProxy<UserEvent>, kind: &str, data: Value) {
     let _ = proxy.send_event(UserEvent::EvalJs(js));
 }
 
-fn acquire_single_instance_mutex() -> Option<isize> {
-    unsafe {
-        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn CreateMutexW(
-                lp_mutex_attributes: *const std::ffi::c_void,
-                b_initial_owner: i32,
-                lp_name: *const u16,
-            ) -> *mut std::ffi::c_void;
-        }
+fn acquire_single_instance_mutex(wait_for_handoff: bool) -> Option<isize> {
+    let attempts = if wait_for_handoff { 35 } else { 1 };
+    for i in 0..attempts {
+        let got = unsafe {
+            use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CreateMutexW(
+                    lp_mutex_attributes: *const std::ffi::c_void,
+                    b_initial_owner: i32,
+                    lp_name: *const u16,
+                ) -> *mut std::ffi::c_void;
+            }
 
-        let name: Vec<u16> = "Local\\VicePortsLauncher\0".encode_utf16().collect();
-        let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-        if handle.is_null() {
-            return None;
+            let name: Vec<u16> = "Local\\VicePortsLauncher\0".encode_utf16().collect();
+            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            if handle.is_null() {
+                None
+            } else if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                None
+            } else {
+                Some(handle as isize)
+            }
+        };
+        if got.is_some() {
+            return got;
         }
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            CloseHandle(handle);
-            return None;
+        if i + 1 < attempts {
+            std::thread::sleep(std::time::Duration::from_millis(150));
         }
-        Some(handle as isize)
     }
+    None
 }
 
 fn load_window_icon() -> Option<Icon> {
@@ -541,19 +551,60 @@ fn handle_ipc_request(
                 let sha = payload["sha256"].as_str().unwrap_or("");
                 let bytes = payload["size_bytes"].as_u64().unwrap_or(0);
                 let proxy_p = proxy.clone();
-                updater::apply_launcher_update(url, sha, bytes, move |step, pct| {
+                match updater::apply_launcher_update(url, sha, bytes, move |step, pct| {
                     emit_event(
                         &proxy_p,
                         "progress",
                         json!({ "scope": "launcher", "message": step, "percent": pct }),
                     );
-                })?;
+                })? {
+                    updater::LauncherUpdateOutcome::Restarting => {
+                        let proxy_quit = proxy.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                            let _ = proxy_quit.send_event(UserEvent::QuitApp);
+                        });
+                        Ok(json!({ "restarting": true }))
+                    }
+                    updater::LauncherUpdateOutcome::NeedsElevation {
+                        target_dir,
+                        target_exe,
+                        already_elevated,
+                    } => Ok(json!({
+                        "restarting": false,
+                        "needs_elevation": true,
+                        "target_dir": target_dir,
+                        "target_exe": target_exe,
+                        "already_elevated": already_elevated,
+                    })),
+                }
+            }
+            "relaunch_as_admin" => {
+                let auto_upd = payload["auto_update"].as_bool().unwrap_or(true);
+                updater::relaunch_as_admin(auto_upd)?;
                 let proxy_quit = proxy.clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    std::thread::sleep(std::time::Duration::from_millis(120));
                     let _ = proxy_quit.send_event(UserEvent::QuitApp);
                 });
-                Ok(json!({ "restarting": true }))
+                Ok(json!({ "relaunched": true }))
+            }
+            "download_launcher_update_manual" => {
+                let url = payload["download_url"]
+                    .as_str()
+                    .ok_or_else(|| "Missing download URL".to_string())?;
+                let sha = payload["sha256"].as_str().unwrap_or("");
+                let bytes = payload["size_bytes"].as_u64().unwrap_or(0);
+                let proxy_p = proxy.clone();
+                let (file_path, target_dir) =
+                    updater::download_launcher_update_manual(url, sha, bytes, move |step, pct| {
+                        emit_event(
+                            &proxy_p,
+                            "progress",
+                            json!({ "scope": "launcher", "message": step, "percent": pct }),
+                        );
+                    })?;
+                Ok(json!({ "file_path": file_path, "target_dir": target_dir }))
             }
             "inspect_all_saves" => {
                 let st = state_arc.lock().unwrap().clone();
@@ -710,6 +761,7 @@ fn handle_ipc_request(
                         .parent()
                         .map(|p| p.to_string_lossy().to_string())
                         .unwrap_or_default(),
+                    "exe_dir" => config::exe_origin_dir().to_string_lossy().to_string(),
                     _ => String::new(),
                 };
                 open_folder_in_explorer(&target)?;
@@ -813,7 +865,9 @@ fn main() {
         .map(|w| w[1].clone())
         .unwrap_or_default();
 
-    let _mutex_handle = match acquire_single_instance_mutex() {
+    let auto_update = args.iter().any(|a| a.eq_ignore_ascii_case("--auto-update"));
+
+    let _mutex_handle = match acquire_single_instance_mutex(auto_update) {
         Some(h) => h,
         None => {
             unsafe {
@@ -855,6 +909,9 @@ fn main() {
     }
     if !init_lang.is_empty() {
         qparts.push(format!("lang={}", init_lang));
+    }
+    if auto_update {
+        qparts.push("auto_update=1".to_string());
     }
     if !qparts.is_empty() {
         url.push('?');

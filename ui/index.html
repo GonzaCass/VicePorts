@@ -18,7 +18,7 @@
           <div class="brand-text">
             <div class="brand-row">
               <h1>VICE PORTS</h1>
-              <span class="version-pill" id="appVersionBadge">v2.5.0</span>
+              <span class="version-pill" id="appVersionBadge">v2.5.1</span>
               <span class="launcher-update-pill hidden" id="launcherUpdatePill"></span>
             </div>
             <p class="game-path-line" id="heroGamePath">—</p>
@@ -164,7 +164,7 @@
           <div class="card-header">
             <div>
               <h2 data-i18n="presetsTitle">Presets gráficos</h2>
-              <p class="muted" data-i18n="presetsSubtitle">Aplica perfiles listos para usar que ajustan resolución, escalado y parámetros F10.</p>
+              <p class="muted" data-i18n="presetsSubtitle">Aplica perfiles listos para usar que ajustan consola, escalado y parámetros F10 sin cambiar tu resolución.</p>
             </div>
             <button class="secondary-btn small-btn" id="btnSaveCustomPreset" data-i18n="saveCustomPreset">+ Guardar preset actual</button>
           </div>
@@ -537,7 +537,7 @@
   <div class="modal-backdrop hidden" id="presetModal">
     <div class="modal-card">
       <h3 data-i18n="saveCustomPresetTitle">Guardar preset personalizado</h3>
-      <p class="muted" data-i18n="saveCustomPresetDesc">Guardará tu consola, resolución, upscaler, frame gen y todos los ajustes F10 actuales.</p>
+      <p class="muted" data-i18n="saveCustomPresetDesc">Guardará tu consola, FPS, upscaler, frame gen y todos los ajustes F10 actuales (sin cambiar tu resolución).</p>
       <input type="text" class="text-input" id="customPresetNameInput" placeholder="Mi preset RTX" />
       <div class="modal-actions">
         <button class="ghost-btn small-btn" id="btnCancelPresetModal" data-i18n="cancel">Cancelar</button>
@@ -591,6 +591,28 @@
         <button class="primary-btn small-btn hidden" id="btnCrashApplyNv" data-i18n="applyNvProfile">Aplicar perfil NVIDIA Shader Heap (Admin)</button>
         <button class="secondary-btn small-btn" id="btnCrashOpenLog" data-i18n="openFullLog">Abrir log completo</button>
         <button class="ghost-btn small-btn" id="btnCrashOk" data-i18n="close">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL FOR PROTECTED FOLDER LAUNCHER UPDATE (ADMIN RELAUNCH / MANUAL REPLACE) -->
+  <div class="modal-backdrop hidden" id="updateAdminModal">
+    <div class="modal-card crash-modal-card">
+      <div class="crash-head">
+        <div>
+          <span class="mini-badge badge-danger" data-i18n="adminReqBadge">CARPETA PROTEGIDA</span>
+          <span class="version-pill" id="adminModalPath">—</span>
+        </div>
+        <button class="ghost-btn small-btn" id="btnCloseAdminModal">✕</button>
+      </div>
+      <h3 data-i18n="adminUpdateTitle">Se necesitan permisos de Administrador para actualizar</h3>
+      <p class="muted" id="adminModalDesc" data-i18n="adminUpdateDesc">Windows bloqueó la escritura en la carpeta donde está VicePorts.exe (Acceso denegado). Podés relanzar Vice Ports como Administrador para actualizar automáticamente, o descargar el archivo y reemplazarlo manualmente.</p>
+      <p class="muted hidden" id="adminModalNote"></p>
+      <div class="modal-actions" style="flex-wrap:wrap;">
+        <button class="primary-btn small-btn" id="btnUpdateAsAdmin" data-i18n="relaunchAsAdminBtn">Relanzar como Administrador y actualizar</button>
+        <button class="secondary-btn small-btn" id="btnUpdateManualDl" data-i18n="downloadManualReplaceBtn">Descargar para reemplazar manualmente</button>
+        <button class="ghost-btn small-btn" id="btnUpdateOpenDir" data-i18n="openFolder">Abrir carpeta</button>
+        <button class="ghost-btn small-btn" id="btnUpdateAdminCancel" data-i18n="close">Cerrar</button>
       </div>
     </div>
   </div>

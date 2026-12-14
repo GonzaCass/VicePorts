@@ -46,7 +46,7 @@ const I18N = {
     useMonitorRes: "Usar",
     primary: "Principal",
     presetsTitle: "Presets gráficos",
-    presetsSubtitle: "Aplica perfiles listos para usar que ajustan consola, escalado y parámetros F10.",
+    presetsSubtitle: "Aplica perfiles listos para usar que ajustan consola, escalado y parámetros F10 sin cambiar tu resolución.",
     saveCustomPreset: "+ Guardar preset actual",
     quickConfigTitle: "Configuración principal",
     openAllF10: "Ver todos los ajustes F10 →",
@@ -102,7 +102,7 @@ const I18N = {
     browseGame: "Buscar juego",
     openFolder: "Abrir carpeta",
     saveCustomPresetTitle: "Guardar preset personalizado",
-    saveCustomPresetDesc: "Guardará tu consola, resolución, upscaler, frame gen y todos los ajustes F10 actuales.",
+    saveCustomPresetDesc: "Guardará tu consola, FPS, upscaler, frame gen y todos los ajustes F10 actuales (sin cambiar tu resolución).",
     cancel: "Cancelar",
     save: "Guardar",
     notDetected: "Sin detectar",
@@ -184,6 +184,14 @@ const I18N = {
     confirmResetControls: "¿Restaurar todos los controles de teclado y mouse a los valores predeterminados de este port?",
     controlsSaved: "Controles guardados",
     controlsResetOk: "Controles restaurados a los valores predeterminados.",
+    adminReqBadge: "CARPETA PROTEGIDA",
+    adminUpdateTitle: "Se necesitan permisos de Administrador para actualizar",
+    adminUpdateDesc: "Windows bloqueó la escritura en la carpeta donde está VicePorts.exe (Acceso denegado). Podés relanzar Vice Ports como Administrador para actualizar automáticamente, o descargar el archivo y reemplazarlo manualmente.",
+    adminAlreadyElevatedDesc: "Incluso con permisos de Administrador Windows no permitió escribir en esta carpeta (solo lectura o bloqueada). Descargá el nuevo VicePorts.exe y reemplazalo manualmente cerrando el launcher primero.",
+    relaunchAsAdminBtn: "Relanzar como Administrador y actualizar",
+    downloadManualReplaceBtn: "Descargar para reemplazar manualmente",
+    adminUacCancelled: "No se otorgaron permisos de Administrador. Podés usar 'Descargar para reemplazar manualmente': cerrá Vice Ports y pegá el nuevo VicePorts.exe sobre el actual.",
+    manualReplaceReady: "Listo: se descargó y verificó el nuevo VicePorts.exe. Cerrá Vice Ports y reemplazá el archivo actual en la carpeta abierta.",
   },
   en: {
     checkUpdates: "Check updates",
@@ -198,7 +206,7 @@ const I18N = {
     useMonitorRes: "Use",
     primary: "Primary",
     presetsTitle: "Graphics Presets",
-    presetsSubtitle: "Apply curated profiles adjusting console mode, upscaling and F10 parameters.",
+    presetsSubtitle: "Apply curated profiles adjusting console mode, upscaling and F10 parameters without changing your resolution.",
     saveCustomPreset: "+ Save current preset",
     quickConfigTitle: "Core Configuration",
     openAllF10: "Browse all F10 settings →",
@@ -254,7 +262,7 @@ const I18N = {
     browseGame: "Browse game",
     openFolder: "Open folder",
     saveCustomPresetTitle: "Save Custom Preset",
-    saveCustomPresetDesc: "Saves your current console profile, resolution, upscaler, frame gen and all F10 settings.",
+    saveCustomPresetDesc: "Saves your current console profile, FPS, upscaler, frame gen and all F10 settings (without changing your resolution).",
     cancel: "Cancel",
     save: "Save",
     notDetected: "Not detected",
@@ -336,6 +344,14 @@ const I18N = {
     confirmResetControls: "Reset all keyboard & mouse bindings for this port back to defaults?",
     controlsSaved: "Controls saved",
     controlsResetOk: "Controls restored to port defaults.",
+    adminReqBadge: "PROTECTED FOLDER",
+    adminUpdateTitle: "Administrator permissions required to update",
+    adminUpdateDesc: "Windows denied write access to the folder containing VicePorts.exe. You can relaunch Vice Ports as Administrator to auto-update, or download the new EXE and replace it manually.",
+    adminAlreadyElevatedDesc: "Even with Administrator privileges, Windows denied writing to this folder (read-only or locked). Download the new VicePorts.exe and replace it manually after closing the launcher.",
+    relaunchAsAdminBtn: "Relaunch as Administrator & Update",
+    downloadManualReplaceBtn: "Download to Replace Manually",
+    adminUacCancelled: "Administrator elevation was cancelled. Click 'Download to Replace Manually', close Vice Ports, and paste the new VicePorts.exe over the current one.",
+    manualReplaceReady: "Downloaded & verified! Close Vice Ports and replace the existing VicePorts.exe in the opened folder.",
   },
 };
 
@@ -703,7 +719,7 @@ function renderPresets() {
           <button class="preset-del" title="${t("delete")}">✕</button>
         </div>
       </div>
-      <div class="preset-desc">${cp.console} · ${cp.resolution} · ${cp.fps} FPS</div>
+      <div class="preset-desc">${cp.console} · ${cp.fps} FPS · ${escapeHtml(cp.upscaler || "Custom")}</div>
     `;
     tile.addEventListener("click", (e) => {
       if (e.target.classList.contains("preset-del")) return;
@@ -721,17 +737,24 @@ function renderPresets() {
 
 async function applyBuiltinPreset(pr) {
   const p = activeProfile();
+  const preservedRes = p.Resolution;
+  const preservedIniRes = activeIni().resolution;
   p.Console = pr.console;
   p.Fps = pr.fps;
   p.Upscaler = pr.upscaler;
   p.Frames = pr.frames;
   p.ActivePreset = pr.id;
+  p.Resolution = preservedRes;
 
-  // Reset all F10 catalog keys to default first, then apply preset overrides
+  // Reset all F10 catalog keys to default first, then apply preset overrides (never alter resolution!)
   const nextIni = {};
   for (const item of F10_CATALOG) nextIni[item.key] = "default";
-  for (const [k, v] of Object.entries(pr.ini || {})) nextIni[k] = v;
+  for (const [k, v] of Object.entries(pr.ini || {})) {
+    if (k.toLowerCase() === "resolution") continue;
+    nextIni[k] = v;
+  }
   nextIni.frame_rate = pr.fps;
+  if (preservedIniRes) nextIni.resolution = preservedIniRes;
 
   app.iniByPort[activePort()] = nextIni;
   await persistState();
@@ -747,17 +770,24 @@ async function applyBuiltinPreset(pr) {
 
 async function applyCustomPreset(cp) {
   const p = activeProfile();
+  const preservedRes = p.Resolution;
+  const preservedIniRes = activeIni().resolution;
   p.Console = cp.console;
-  p.Resolution = cp.resolution;
   p.Fps = cp.fps;
   p.Display = cp.display;
   p.Upscaler = cp.upscaler;
   p.Frames = cp.frames;
   p.ActivePreset = cp.id;
+  p.Resolution = preservedRes;
 
   const nextIni = {};
   for (const item of F10_CATALOG) nextIni[item.key] = "default";
-  for (const [k, v] of Object.entries(cp.ini || {})) nextIni[k] = v;
+  for (const [k, v] of Object.entries(cp.ini || {})) {
+    if (k.toLowerCase() === "resolution") continue;
+    nextIni[k] = v;
+  }
+  if (preservedIniRes) nextIni.resolution = preservedIniRes;
+
   app.iniByPort[activePort()] = nextIni;
   await persistState();
   if (p.Data) {
@@ -1306,16 +1336,35 @@ async function triggerLauncherUpdate() {
     app.busy = true;
     setProgress(8, true);
     setStatus(`Updating Vice Ports → v${lu.latest_version}...`, "busy");
-    await invoke("apply_launcher_update", {
+    const res = await invoke("apply_launcher_update", {
       download_url: lu.download_url,
       sha256: lu.sha256,
       size_bytes: lu.size_bytes,
     });
+    if (res && res.needs_elevation) {
+      app.busy = false;
+      setProgress(0, false);
+      setStatus(t("adminUpdateTitle"), "error");
+      showUpdateAdminModal(res);
+    }
   } catch (err) {
     app.busy = false;
     setProgress(0, false);
     setStatus(err.message, "error");
   }
+}
+
+function showUpdateAdminModal(info) {
+  document.getElementById("adminModalPath").textContent = info.target_dir || "—";
+  document.getElementById("adminModalDesc").textContent = info.already_elevated
+    ? t("adminAlreadyElevatedDesc")
+    : t("adminUpdateDesc");
+  const adminBtn = document.getElementById("btnUpdateAsAdmin");
+  adminBtn.classList.toggle("hidden", !!info.already_elevated);
+  const noteEl = document.getElementById("adminModalNote");
+  noteEl.textContent = "";
+  noteEl.classList.add("hidden");
+  document.getElementById("updateAdminModal").classList.remove("hidden");
 }
 
 function escapeHtml(s) {
@@ -1633,16 +1682,18 @@ function bindEvents() {
     const p = activeProfile();
     const id = "custom_" + Date.now();
     app.state.CustomPresets = app.state.CustomPresets || [];
+    const savedIni = { ...activeIni() };
+    delete savedIni.resolution;
     app.state.CustomPresets.push({
       id,
       name,
       console: p.Console,
-      resolution: p.Resolution,
+      resolution: "",
       fps: p.Fps,
       display: p.Display,
       upscaler: p.Upscaler,
       frames: p.Frames,
-      ini: { ...activeIni() },
+      ini: savedIni,
     });
     p.ActivePreset = id;
     await persistState();
@@ -1669,6 +1720,52 @@ function bindEvents() {
       port_id: app.lastCrash.portId,
       path: app.lastCrash.ei.log_path || "",
     }).catch((e) => setStatus(e.message, "error"));
+  });
+
+  // Protected Folder Update Modal (Admin relaunch + Manual replace fallback)
+  const closeAdminModal = () => document.getElementById("updateAdminModal").classList.add("hidden");
+  document.getElementById("btnCloseAdminModal").addEventListener("click", closeAdminModal);
+  document.getElementById("btnUpdateAdminCancel").addEventListener("click", closeAdminModal);
+  document.getElementById("btnUpdateOpenDir").addEventListener("click", () => {
+    invoke("open_folder", { kind: "exe_dir", port_id: activePort() }).catch((e) => setStatus(e.message, "error"));
+  });
+  document.getElementById("btnUpdateAsAdmin").addEventListener("click", async () => {
+    const noteEl = document.getElementById("adminModalNote");
+    try {
+      setStatus("Requesting Administrator privileges (UAC)...", "busy");
+      await invoke("relaunch_as_admin", { auto_update: true });
+    } catch (err) {
+      noteEl.textContent = t("adminUacCancelled");
+      noteEl.classList.remove("hidden");
+      setStatus(t("adminUacCancelled"), "error");
+    }
+  });
+  document.getElementById("btnUpdateManualDl").addEventListener("click", async () => {
+    const lu = app.launcherUpdate;
+    if (!lu || !lu.download_url || app.busy) return;
+    const noteEl = document.getElementById("adminModalNote");
+    try {
+      app.busy = true;
+      setProgress(10, true);
+      setStatus("Downloading VicePorts.exe...", "busy");
+      const res = await invoke("download_launcher_update_manual", {
+        download_url: lu.download_url,
+        sha256: lu.sha256,
+        size_bytes: lu.size_bytes,
+      });
+      setProgress(0, false);
+      const msg = `${t("manualReplaceReady")} (${res.file_path})`;
+      noteEl.textContent = msg;
+      noteEl.classList.remove("hidden");
+      setStatus(t("manualReplaceReady"));
+    } catch (err) {
+      setProgress(0, false);
+      noteEl.textContent = err.message;
+      noteEl.classList.remove("hidden");
+      setStatus(err.message, "error");
+    } finally {
+      app.busy = false;
+    }
   });
 
   // Key / Mouse Capture Modal + Controls Tab buttons
@@ -1866,6 +1963,23 @@ async function boot() {
     setStatus(t("readyStatus"));
 
     // Automatic startup update checks!
+    const autoUpdateNow = params.get("auto_update") === "1";
+    if (autoUpdateNow) {
+      try {
+        setStatus("Checking & applying Vice Ports update as Administrator...", "busy");
+        const lu = await invoke("check_launcher_update");
+        app.launcherUpdate = lu;
+        renderUpdatesTab();
+        if (lu && lu.has_update && lu.download_url) {
+          await triggerLauncherUpdate();
+        } else {
+          setStatus(t("launcherUpToDate"));
+        }
+      } catch (e) {
+        setStatus(e.message, "error");
+      }
+      return;
+    }
     if (app.state.AutoCheckPorts !== false) {
       invoke("check_all_port_updates").catch(() => {});
     }

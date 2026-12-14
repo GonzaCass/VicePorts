@@ -820,13 +820,132 @@ pub fn check_launcher_update() -> LauncherUpdateInfo {
     info
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LauncherUpdateOutcome {
+    Restarting,
+    NeedsElevation {
+        target_dir: String,
+        target_exe: String,
+        already_elevated: bool,
+    },
+}
+
+/// Checks whether the current process can create & delete files in `dir`.
+pub fn can_write_dir(dir: &Path) -> bool {
+    let probe = dir.join(format!(".vp_write_probe_{}.tmp", std::process::id()));
+    match File::create(&probe) {
+        Ok(mut f) => {
+            let ok = f.write_all(b"1").is_ok();
+            drop(f);
+            let _ = fs::remove_file(&probe);
+            ok
+        }
+        Err(_) => false,
+    }
+}
+
+/// Returns true if the current Windows process is running elevated (Administrator).
+pub fn is_process_elevated() -> bool {
+    unsafe {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> isize;
+            fn CloseHandle(h: isize) -> i32;
+        }
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn OpenProcessToken(proc_handle: isize, desired_access: u32, token: *mut isize) -> i32;
+            fn GetTokenInformation(
+                token: isize,
+                info_class: u32,
+                info: *mut std::ffi::c_void,
+                info_len: u32,
+                return_len: *mut u32,
+            ) -> i32;
+        }
+        const TOKEN_QUERY: u32 = 0x0008;
+        const TOKEN_ELEVATION: u32 = 20;
+        let mut token: isize = 0;
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let mut elevation: u32 = 0;
+        let mut ret_len: u32 = 0;
+        let ok = GetTokenInformation(
+            token,
+            TOKEN_ELEVATION,
+            (&mut elevation as *mut u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+            &mut ret_len,
+        );
+        CloseHandle(token);
+        ok != 0 && elevation != 0
+    }
+}
+
+/// Relaunches the current VicePorts.exe elevated via Windows UAC (`ShellExecuteW` "runas").
+pub fn relaunch_as_admin(auto_update: bool) -> Result<(), String> {
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Cannot locate current executable: {}", e))?;
+    let exe_dir = current_exe
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    let verb_w: Vec<u16> = "runas\0".encode_utf16().collect();
+    let file_w: Vec<u16> = format!("{}\0", current_exe.to_string_lossy())
+        .encode_utf16()
+        .collect();
+    let params_str = if auto_update { "--auto-update" } else { "" };
+    let params_w: Vec<u16> = format!("{}\0", params_str).encode_utf16().collect();
+    let dir_w: Vec<u16> = format!("{}\0", exe_dir.to_string_lossy())
+        .encode_utf16()
+        .collect();
+
+    let hinst = unsafe {
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: isize,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+        const SW_SHOWNORMAL: i32 = 1;
+        ShellExecuteW(
+            0,
+            verb_w.as_ptr(),
+            file_w.as_ptr(),
+            if params_str.is_empty() {
+                std::ptr::null()
+            } else {
+                params_w.as_ptr()
+            },
+            dir_w.as_ptr(),
+            SW_SHOWNORMAL,
+        )
+    };
+
+    if hinst > 32 {
+        Ok(())
+    } else {
+        Err("UAC elevation was cancelled or denied by Windows.".to_string())
+    }
+}
+
 /// Download the new launcher EXE, verify SHA-256, and schedule an atomic self-replace + restart.
+/// If the launcher sits in a protected folder without write permission, returns `NeedsElevation`
+/// instead of failing with Access Denied.
 pub fn apply_launcher_update<F>(
     download_url: &str,
     expected_sha256: &str,
     expected_bytes: u64,
     mut on_progress: F,
-) -> Result<(), String>
+) -> Result<LauncherUpdateOutcome, String>
 where
     F: FnMut(&str, u32),
 {
@@ -835,7 +954,19 @@ where
     let dir = current_exe
         .parent()
         .ok_or_else(|| "Invalid executable path".to_string())?;
-    let staged = dir.join("VicePorts.exe.new");
+
+    if !can_write_dir(dir) {
+        return Ok(LauncherUpdateOutcome::NeedsElevation {
+            target_dir: dir.to_string_lossy().to_string(),
+            target_exe: current_exe.to_string_lossy().to_string(),
+            already_elevated: is_process_elevated(),
+        });
+    }
+
+    let updates_dir = root_state_dir().join("updates");
+    fs::create_dir_all(&updates_dir)
+        .map_err(|e| format!("Failed creating staging folder: {}", e))?;
+    let staged = updates_dir.join("VicePorts.exe.new");
 
     on_progress("Downloading Vice Ports update...", 10);
     let (_, actual_sha) = download_with_progress(download_url, &staged, expected_bytes, |done, tot| {
@@ -860,7 +991,8 @@ where
     let ps_script = format!(
         "Start-Sleep -Milliseconds 350; \
          for ($i=0; $i -lt 40; $i++) {{ if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}; Start-Sleep -Milliseconds 250 }}; \
-         Move-Item -LiteralPath '{new_str}' -Destination '{cur_str}' -Force; \
+         Copy-Item -LiteralPath '{new_str}' -Destination '{cur_str}' -Force; \
+         Remove-Item -LiteralPath '{new_str}' -Force -ErrorAction SilentlyContinue; \
          Start-Process -FilePath '{cur_str}'"
     );
 
@@ -870,7 +1002,57 @@ where
         .spawn()
         .map_err(|e| format!("Failed launching updater helper: {}", e))?;
 
-    Ok(())
+    Ok(LauncherUpdateOutcome::Restarting)
+}
+
+/// Fallback for protected folders when the user declines Admin elevation:
+/// downloads & verifies the new VicePorts.exe into `%LOCALAPPDATA%\Vice Ports\updates\VicePorts.exe`
+/// and opens both the downloaded file and the target folder in Windows Explorer for manual replacement.
+pub fn download_launcher_update_manual<F>(
+    download_url: &str,
+    expected_sha256: &str,
+    expected_bytes: u64,
+    mut on_progress: F,
+) -> Result<(String, String), String>
+where
+    F: FnMut(&str, u32),
+{
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Cannot locate current executable: {}", e))?;
+    let target_dir = current_exe
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let updates_dir = root_state_dir().join("updates");
+    fs::create_dir_all(&updates_dir)
+        .map_err(|e| format!("Failed creating updates folder: {}", e))?;
+    let dest = updates_dir.join("VicePorts.exe");
+
+    on_progress("Downloading VicePorts.exe for manual replace...", 10);
+    let (_, actual_sha) = download_with_progress(download_url, &dest, expected_bytes, |done, tot| {
+        let pct = if tot > 0 {
+            10 + ((done as f64 / tot as f64) * 85.0) as u32
+        } else {
+            50
+        };
+        on_progress("Downloading VicePorts.exe for manual replace...", pct.min(95));
+    })?;
+
+    if !expected_sha256.is_empty() && !actual_sha.eq_ignore_ascii_case(expected_sha256) {
+        let _ = fs::remove_file(&dest);
+        return Err("SHA-256 verification failed for downloaded VicePorts.exe!".to_string());
+    }
+
+    on_progress("Download verified! Opening folders...", 100);
+    let dest_str = dest.to_string_lossy().to_string();
+    let _ = Command::new("explorer.exe")
+        .arg(format!("/select,{}", dest_str))
+        .spawn();
+    if !target_dir.is_empty() {
+        let _ = Command::new("explorer.exe").arg(&target_dir).spawn();
+    }
+    Ok((dest_str, target_dir))
 }
 
 /// Runs VODKA's `scripts\get-runtimes.ps1` via PowerShell `-Command` with a real `@(...)` array

@@ -436,6 +436,7 @@ pub fn translate_exit_code(
     }
 }
 
+#[allow(dead_code)]
 pub fn extract_log_highlights(log_path: &Path) -> String {
     let Ok(raw) = fs::read_to_string(log_path) else {
         return String::new();
