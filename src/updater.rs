@@ -170,17 +170,13 @@ fn github_release_via_redirect(
     } else if port_id == "vodka" {
         "vodka-win64.zip".to_string()
     } else {
-        "Vice Ports.exe".to_string()
+        "VicePorts.exe".to_string()
     };
     let dl_base = format!("https://github.com/{}/releases/download/{}", slug, tag);
     let sums_url = format!("{}/SHA256SUMS.txt", dl_base);
     let sha = fetch_sha256_from_sums_url(agent, &sums_url, &asset_name);
     let version = tag.trim_start_matches(|c| c == 'v' || c == 'V').to_string();
-    let dl_url = if asset_name == "Vice Ports.exe" {
-        format!("{}/Vice.Ports.exe", dl_base)
-    } else {
-        format!("{}/{}", dl_base, asset_name)
-    };
+    let dl_url = format!("{}/{}", dl_base, asset_name);
     Ok((version, dl_url, asset_name, 0, sha, final_url))
 }
 
@@ -776,7 +772,7 @@ where
     let dir = current_exe
         .parent()
         .ok_or_else(|| "Invalid executable path".to_string())?;
-    let staged = dir.join("Vice Ports.exe.new");
+    let staged = dir.join("VicePorts.exe.new");
 
     on_progress("Downloading Vice Ports update...", 10);
     let (_, actual_sha) = download_with_progress(download_url, &staged, expected_bytes, |done, tot| {

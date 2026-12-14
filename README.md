@@ -25,7 +25,7 @@
 
 ### Features
 
-- **Single Portable Executable:** Drop `Vice Ports.exe` directly next to `game_scarlett_master.exe` — zero extra DLLs, zero installer, instant auto-detection.
+- **Single Portable Executable:** Drop `VicePorts.exe` directly next to `game_scarlett_master.exe` — zero extra DLLs, zero installer, instant auto-detection.
 - **VODKA First + Multi-Port Switching:** Manage **VODKA** (first & default), **GIMZZY**, and **CNF / LarpCity** with independent profiles, data folders, and shader caches.
 - **Complete In-Game F10 Settings Editor:** Browse, search, and modify ~85 in-game F10 settings (upscaling, DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex & Frame Warp, HDR10, First-Person FOV, Post-Processing toggles, Ray Tracing, Shadows, Global Illumination, Water, Foliage, Crowd/Traffic Density, Draw Scale, Textures & Engine flags) with **two-way sync** to `<Data>\7952987A\settings.ini`.
 - **Automatic Display Detection:** Detects every connected monitor's physical resolution, refresh rate (Hz), and aspect ratio (including Ultrawide 21:9 / 32:9) and offers one-click native resolution selection.
@@ -49,15 +49,15 @@
 
 ### Usage
 
-1. Download `Vice Ports.exe` from the [latest release](https://github.com/GonzaCass/VicePorts/releases/latest).
-2. Place `Vice Ports.exe` inside your game folder beside `game_scarlett_master.exe`.
-3. Double-click `Vice Ports.exe` — your game, monitor resolution, and existing ports are detected automatically.
+1. Download `VicePorts.exe` from the [latest release](https://github.com/GonzaCass/VicePorts/releases/latest).
+2. Place `VicePorts.exe` inside your game folder beside `game_scarlett_master.exe`.
+3. Double-click `VicePorts.exe` — your game, monitor resolution, and existing ports are detected automatically.
 
 ### Build from source
 
 ```powershell
 cargo build --release
-# Output: target\release\Vice Ports.exe
+# Output: target\release\vice-ports.exe (rename to VicePorts.exe)
 ```
 
 ---
@@ -72,7 +72,7 @@ cargo build --release
 
 ### Características
 
-- **Un único ejecutable portable:** Coloca `Vice Ports.exe` junto a `game_scarlett_master.exe` — sin DLLs extra, sin instalador y con detección automática.
+- **Un único ejecutable portable:** Coloca `VicePorts.exe` junto a `game_scarlett_master.exe` — sin DLLs extra, sin instalador y con detección automática.
 - **VODKA primero + soporte multi-port:** Gestiona **VODKA** (primero y predeterminado), **GIMZZY** y **CNF / LarpCity** con perfiles, carpetas de datos y cachés de shaders independientes.
 - **Todos los ajustes del menú F10 integrados:** Busca, filtra y modifica ~85 ajustes del menú F10 dentro del juego (escalado DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex, HDR10, FOV en primera persona, post-proceso, Ray Tracing, sombras, iluminación global, agua, vegetación, densidad de peatones/tráfico, distancia de dibujado, texturas y motor) con **sincronización bidireccional** con `<Data>\7952987A\settings.ini`.
 - **Detección automática del monitor:** Detecta la resolución física real, tasa de refresco (Hz) y relación de aspecto de tus monitores (incluyendo Ultrawide 21:9 / 32:9) y ofrece aplicarla con un clic.
@@ -90,6 +90,6 @@ cargo build --release
 
 ### Uso
 
-1. Descarga `Vice Ports.exe` desde la [última versión](https://github.com/GonzaCass/VicePorts/releases/latest).
-2. Copia `Vice Ports.exe` dentro de la carpeta del juego al lado de `game_scarlett_master.exe`.
-3. Abre `Vice Ports.exe`: detecta automáticamente el juego, la resolución de tu monitor y tus ports instalados.
+1. Descarga `VicePorts.exe` desde la [última versión](https://github.com/GonzaCass/VicePorts/releases/latest).
+2. Copia `VicePorts.exe` dentro de la carpeta del juego al lado de `game_scarlett_master.exe`.
+3. Abre `VicePorts.exe`: detecta automáticamente el juego, la resolución de tu monitor y tus ports instalados.

@@ -11,8 +11,8 @@ fn main() {
         res.set("ProductName", "Vice Ports");
         res.set("FileDescription", "Vice Ports — GTA VI PC Port Launcher");
         res.set("CompanyName", "GonzaCass");
-        res.set("OriginalFilename", "Vice Ports.exe");
-        res.set("InternalName", "Vice Ports");
+        res.set("OriginalFilename", "VicePorts.exe");
+        res.set("InternalName", "VicePorts");
         res.set_manifest_file("app.manifest");
         if let Err(e) = res.compile() {
             panic!("Failed to compile Windows resources: {}", e);

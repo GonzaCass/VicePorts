@@ -8,9 +8,9 @@ mod saves;
 mod updater;
 
 use config::{
-    detect_system_language, find_port, load_state, port_display_name, save_backups_root,
-    save_state, set_port_folder, strip_verbatim_prefix, LauncherState, APP_VERSION, LAUNCHER_REPO,
-    PORT_ORDER,
+    detect_system_language, find_port, load_state, port_display_name, root_state_dir,
+    save_backups_root, save_state, set_port_folder, strip_verbatim_prefix, LauncherState,
+    APP_VERSION, LAUNCHER_REPO, PORT_ORDER,
 };
 use display::detect_monitors;
 use ini::{builtin_presets, read_settings_ini, write_settings_ini};
@@ -32,7 +32,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Icon, WindowBuilder};
 use wry::http::{header::CONTENT_TYPE, Response};
-use wry::WebViewBuilder;
+use wry::{WebContext, WebViewBuilder};
 
 // Embedded UI & Nano Banana visual assets
 const INDEX_HTML: &[u8] = include_bytes!("../ui/index.html");
@@ -701,7 +701,11 @@ fn main() {
         url.push_str(&qparts.join("&"));
     }
 
-    let webview = WebViewBuilder::new()
+    let wv_data_dir = root_state_dir().join("WebView2");
+    let _ = std::fs::create_dir_all(&wv_data_dir);
+    let mut web_context = WebContext::new(Some(wv_data_dir));
+
+    let webview = WebViewBuilder::with_web_context(&mut web_context)
         .with_custom_protocol("viceports".into(), |_webview_id, request| {
             let path = request.uri().path();
             let (mime, body): (&str, &'static [u8]) = match path {
