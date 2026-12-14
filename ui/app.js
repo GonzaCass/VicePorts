@@ -38,6 +38,7 @@ const I18N = {
     recommended: "Recomendado",
     tabPlay: "Jugar y Presets",
     tabF10: "Ajustes F10",
+    tabControls: "Teclado y Mouse",
     tabSaves: "Partidas Guardadas",
     tabUpdates: "Actualizaciones y Rutas",
     installUpdate: "Actualizar ahora",
@@ -154,12 +155,39 @@ const I18N = {
     openLogShort: "Ver log",
     close: "Cerrar",
     nvAppliedOk: "Perfil NVIDIA Shader Heap aplicado correctamente.",
+    kmLayoutTitle: "Mapa visual de Teclado y Mouse",
+    reloadControls: "Recargar archivo",
+    resetControls: "Restaurar controles",
+    kmCatMove: "Movimiento",
+    kmCatCombat: "Combate / Acción",
+    kmCatVehicle: "Vehículos / Aviones",
+    kmCatDpad: "D-Pad / Cámara",
+    kmCatSys: "Menú / Hotkeys",
+    kmHoverHint: "Haz clic en cualquier tecla o botón del mouse para editar su acción.",
+    hkF5: "A pie",
+    hkF6: "Cursor",
+    hkF7: "1.ª Persona",
+    hkF8: "Auto-centro",
+    hkF9: "Rendimiento",
+    hkF10: "Menú ajustes",
+    hkSens: "Sensibilidad",
+    hkFs: "Pantalla completa",
+    kmMouseTitle: "Sensibilidad, Mouse y Conducción",
+    kmMouseSubtitle: "En VODKA los cambios en bindings.ini se recargan en vivo dentro del juego.",
+    searchKmPlaceholder: "Buscar acción o tecla (ej. disparar, cubrirse, Shift, Mouse2, freno...)",
+    capturePrompt: "Presiona cualquier tecla o haz clic con el botón del mouse que quieras asignar.",
+    captureWaiting: "Esperando tecla o botón del mouse...",
+    clearBind: "Quitar tecla",
+    confirmResetControls: "¿Restaurar todos los controles de teclado y mouse a los valores predeterminados de este port?",
+    controlsSaved: "Controles guardados",
+    controlsResetOk: "Controles restaurados a los valores predeterminados.",
   },
   en: {
     checkUpdates: "Check updates",
     recommended: "Recommended",
     tabPlay: "Play & Presets",
     tabF10: "F10 Settings",
+    tabControls: "Keyboard & Mouse",
     tabSaves: "Save Manager",
     tabUpdates: "Updates & Paths",
     installUpdate: "Update now",
@@ -276,6 +304,32 @@ const I18N = {
     openLogShort: "View log",
     close: "Close",
     nvAppliedOk: "NVIDIA Shader Heap profile applied successfully.",
+    kmLayoutTitle: "Visual Keyboard & Mouse Layout",
+    reloadControls: "Reload file",
+    resetControls: "Reset controls",
+    kmCatMove: "Movement",
+    kmCatCombat: "Combat / Action",
+    kmCatVehicle: "Vehicles / Aircraft",
+    kmCatDpad: "D-Pad / Camera",
+    kmCatSys: "Menus / Hotkeys",
+    kmHoverHint: "Click any key or mouse button to jump to or rebind its action.",
+    hkF5: "On-Foot",
+    hkF6: "Cursor",
+    hkF7: "1st Person",
+    hkF8: "Auto-center",
+    hkF9: "Perf HUD",
+    hkF10: "Settings",
+    hkSens: "Sensitivity",
+    hkFs: "Fullscreen",
+    kmMouseTitle: "Sensitivity, Mouse & Driving",
+    kmMouseSubtitle: "In VODKA, changes saved to bindings.ini hot-reload live while playing.",
+    searchKmPlaceholder: "Search action or key (e.g. shoot, cover, Shift, Mouse2, handbrake...)",
+    capturePrompt: "Press any keyboard key or click a mouse button to bind it.",
+    captureWaiting: "Waiting for key or mouse button...",
+    clearBind: "Clear key",
+    confirmResetControls: "Reset all keyboard & mouse bindings for this port back to defaults?",
+    controlsSaved: "Controls saved",
+    controlsResetOk: "Controls restored to port defaults.",
   },
 };
 
@@ -416,7 +470,7 @@ const F10_CATALOG = [
 // ---------- App State ----------
 let app = {
   lang: "es",
-  version: "2.3.0",
+  version: "2.4.0",
   repo: "GonzaCass/VicePorts",
   cpu: { name: "", is_zen5: false, dagorhir_variant: "Universal" },
   lastCrash: null,
@@ -424,6 +478,11 @@ let app = {
   monitors: [],
   presets: [],
   iniByPort: { vodka: {}, darner: {}, dagorhir: {}, gimzzy: {}, cnf: {} },
+  controlsByPort: {},
+  kmCategory: "all",
+  kmSearch: "",
+  kmHighlightKey: "",
+  captureTarget: null,
   savesByPort: {},
   backups: [],
   backupsDir: "",
@@ -1170,6 +1229,7 @@ function renderAll() {
   renderPresets();
   renderQuickControls();
   renderF10Tab();
+  renderControlsTab();
   renderSavesTab();
   renderUpdatesTab();
 }
@@ -1572,6 +1632,9 @@ function bindEvents() {
     }).catch((e) => setStatus(e.message, "error"));
   });
 
+  // Key / Mouse Capture Modal + Controls Tab buttons
+  bindControlsEvents();
+
   // F10 Toolbar
   document.getElementById("f10Search").addEventListener("input", (e) => {
     app.f10Search = e.target.value;
@@ -1736,6 +1799,7 @@ async function boot() {
     app.monitors = data.monitors || [];
     app.presets = data.presets || [];
     app.iniByPort = data.ini_by_port || {};
+    app.controlsByPort = data.controls_by_port || {};
     app.savesByPort = data.saves_by_port || {};
     app.backups = data.backups || [];
     app.backupsDir = data.backups_dir || "";
@@ -1753,7 +1817,7 @@ async function boot() {
         ? savedLang
         : data.system_language || "es";
 
-    if (paramTab && ["play", "f10", "saves", "updates"].includes(paramTab)) {
+    if (paramTab && ["play", "f10", "controls", "saves", "updates"].includes(paramTab)) {
       switchTab(paramTab);
     }
 
@@ -1775,3 +1839,657 @@ async function boot() {
 }
 
 document.addEventListener("DOMContentLoaded", boot);
+
+// ============================================================
+// KEYBOARD & MOUSE VISUAL STUDIO + CLICK-TO-REBIND ENGINE
+// ============================================================
+
+const KM_BINDINGS_SCHEMA = [
+  // Movement
+  { key: "MoveUp", cat: "move", pad: "LS↑", shortEs: "Adelante", shortEn: "Forward", es: "Mover adelante", en: "Move forward" },
+  { key: "MoveDown", cat: "move", pad: "LS↓", shortEs: "Atrás", shortEn: "Back", es: "Mover atrás", en: "Move back" },
+  { key: "MoveLeft", cat: "move", pad: "LS←", shortEs: "Izq", shortEn: "Left", es: "Mover izquierda", en: "Move left" },
+  { key: "MoveRight", cat: "move", pad: "LS→", shortEs: "Der", shortEn: "Right", es: "Mover derecha", en: "Move right" },
+  { key: "Sprint", cat: "move", pad: "AUTO", shortEs: "Auto-Sprint", shortEn: "Auto-Sprint", es: "Tecla Auto-Sprint", en: "Auto-Sprint key", vodkaOnly: true },
+  // Combat & On-Foot
+  { key: "RT", cat: "combat", pad: "RT", shortEs: "Disparar", shortEn: "Shoot", es: "Disparar / Acelerar", en: "Shoot / Accelerate" },
+  { key: "LT", cat: "combat", pad: "LT", shortEs: "Apuntar", shortEn: "Aim", es: "Apuntar / Frenar", en: "Aim / Brake" },
+  { key: "A", cat: "combat", pad: "A", shortEs: "Correr/OK", shortEn: "Run/OK", es: "Correr / Confirmar (A)", en: "Sprint / Confirm (A)" },
+  { key: "B", cat: "combat", pad: "B", shortEs: "Recargar", shortEn: "Reload", es: "Recargar / Cancelar (B)", en: "Reload / Cancel (B)" },
+  { key: "X", cat: "combat", pad: "X", shortEs: "Saltar", shortEn: "Jump", es: "Saltar / Cuerpo a cuerpo (X)", en: "Jump / Melee (X)" },
+  { key: "Y", cat: "combat", pad: "Y", shortEs: "Entrar", shortEn: "Enter", es: "Entrar vehículo / Interactuar (Y)", en: "Enter Vehicle / Interact (Y)" },
+  { key: "LB", cat: "combat", pad: "LB", shortEs: "Armas", shortEn: "Weapons", es: "Rueda de armas (LB)", en: "Weapon Wheel (LB)" },
+  { key: "RB", cat: "combat", pad: "RB", shortEs: "Cubrirse", shortEn: "Cover", es: "Cubrirse (RB)", en: "Take Cover (RB)" },
+  { key: "LS", cat: "combat", pad: "LS", shortEs: "Agachar", shortEn: "Crouch", es: "Agacharse / Sigilo (LS)", en: "Crouch / Stealth (LS)" },
+  { key: "RS", cat: "combat", pad: "RS", shortEs: "Mirar atrás", shortEn: "Look Back", es: "Mirar atrás (RS)", en: "Look Behind (RS)" },
+  { key: "Focus", cat: "combat", pad: "LS+RS", shortEs: "Especial", shortEn: "Special", es: "Habilidad especial / Focus", en: "Special Ability / Focus", vodkaOnly: true },
+  { key: "QuickThrow", cat: "combat", pad: "NAT", shortEs: "Granada", shortEn: "Throw", es: "Lanzar granada / Detonar", en: "Quick Throw / Detonate", vodkaOnly: true },
+  { key: "SwitchShoulder", cat: "combat", pad: "NAT", shortEs: "Hombro", shortEn: "Shoulder", es: "Cambiar hombro de cámara", en: "Swap Camera Shoulder", vodkaOnly: true },
+  { key: "Dive", cat: "combat", pad: "NAT", shortEs: "Bucear", shortEn: "Dive", es: "Bucear bajo el agua", en: "Underwater Dive", vodkaOnly: true },
+  // Vehicles & Aircraft
+  { key: "Handbrake", cat: "veh", pad: "RB", shortEs: "Freno mano", shortEn: "Handbrake", es: "Freno de mano", en: "Handbrake", vodkaOnly: true },
+  { key: "Horn", cat: "veh", pad: "LS", shortEs: "Bocina", shortEn: "Horn", es: "Bocina del vehículo", en: "Vehicle Horn", vodkaOnly: true },
+  { key: "Headlights", cat: "veh", pad: "NAT", shortEs: "Luces", shortEn: "Lights", es: "Luces del vehículo", en: "Vehicle Headlights", vodkaOnly: true },
+  { key: "VehicleAim", cat: "veh", pad: "NAT", shortEs: "Apuntar auto", shortEn: "Drive-by", es: "Apuntar desde vehículo", en: "Drive-By Aim", vodkaOnly: true },
+  { key: "AircraftYawLeft", cat: "veh", pad: "AIR", shortEs: "Timón ←", shortEn: "Yaw L", es: "Avión: timón izquierda", en: "Aircraft Yaw Left", vodkaOnly: true },
+  { key: "AircraftYawRight", cat: "veh", pad: "AIR", shortEs: "Timón →", shortEn: "Yaw R", es: "Avión: timón derecha", en: "Aircraft Yaw Right", vodkaOnly: true },
+  { key: "AircraftPitchForward", cat: "veh", pad: "AIR", shortEs: "Bajar morro", shortEn: "Pitch Fwd", es: "Avión: inclinar adelante", en: "Aircraft Pitch Forward", vodkaOnly: true },
+  { key: "AircraftPitchBack", cat: "veh", pad: "AIR", shortEs: "Subir morro", shortEn: "Pitch Back", es: "Avión: inclinar atrás", en: "Aircraft Pitch Back", vodkaOnly: true },
+  { key: "AircraftGear", cat: "veh", pad: "AIR", shortEs: "Tren aterriz.", shortEn: "Gear", es: "Avión: tren de aterrizaje", en: "Aircraft Landing Gear", vodkaOnly: true },
+  // D-Pad & Right Stick
+  { key: "DpadUp", cat: "dpad", pad: "D↑", shortEs: "Teléf / D↑", shortEn: "Phone/D↑", es: "D-Pad Arriba (Teléfono)", en: "D-Pad Up (Phone)" },
+  { key: "DpadDown", cat: "dpad", pad: "D↓", shortEs: "D-Pad ↓", shortEn: "D-Pad ↓", es: "D-Pad Abajo (Personajes)", en: "D-Pad Down (Characters)" },
+  { key: "DpadLeft", cat: "dpad", pad: "D←", shortEs: "D-Pad ←", shortEn: "D-Pad ←", es: "D-Pad Izquierda (Radio)", en: "D-Pad Left (Radio)" },
+  { key: "DpadRight", cat: "dpad", pad: "D→", shortEs: "Interact/D→", shortEn: "Action/D→", es: "D-Pad Derecha (Acción)", en: "D-Pad Right (Action)" },
+  { key: "RightStickMouse", cat: "dpad", pad: "MOD", shortEs: "Mod R-Stick", shortEn: "RStick Mod", es: "Modificador Right Stick / Gatillo", en: "Right Stick / Trigger Modifier", vodkaOnly: true },
+  { key: "LookUp", cat: "dpad", pad: "RS↑", shortEs: "Cám ↑", shortEn: "Look ↑", es: "Stick derecho arriba", en: "Right Stick Up" },
+  { key: "LookDown", cat: "dpad", pad: "RS↓", shortEs: "Cám ↓", shortEn: "Look ↓", es: "Stick derecho abajo", en: "Right Stick Down" },
+  { key: "LookLeft", cat: "dpad", pad: "RS←", shortEs: "Cám ←", shortEn: "Look ←", es: "Stick derecho izquierda", en: "Right Stick Left" },
+  { key: "LookRight", cat: "dpad", pad: "RS→", shortEs: "Cám →", shortEn: "Look →", es: "Stick derecho derecha", en: "Right Stick Right" },
+  // Menus & System
+  { key: "Menu", cat: "sys", pad: "MENU", shortEs: "Pausa", shortEn: "Menu", es: "Menú de pausa", en: "Pause Menu" },
+  { key: "View", cat: "sys", pad: "VIEW", shortEs: "Cámara", shortEn: "View", es: "Cambiar cámara (View)", en: "Change Camera (View)" },
+];
+
+const KM_CONTROLS_SCHEMA = [
+  // Movement
+  { key: "move_up", cat: "move", pad: "LS↑", shortEs: "Adelante", shortEn: "Forward", es: "Mover adelante", en: "Move forward" },
+  { key: "move_down", cat: "move", pad: "LS↓", shortEs: "Atrás", shortEn: "Back", es: "Mover atrás", en: "Move back" },
+  { key: "move_left", cat: "move", pad: "LS←", shortEs: "Izq", shortEn: "Left", es: "Mover izquierda", en: "Move left" },
+  { key: "move_right", cat: "move", pad: "LS→", shortEs: "Der", shortEn: "Right", es: "Mover derecha", en: "Move right" },
+  { key: "walk", cat: "move", pad: "WALK", shortEs: "Caminar", shortEn: "Walk", es: "Caminar lento", en: "Walk slowly" },
+  // Combat & Actions
+  { key: "sprint", cat: "combat", pad: "A/LS", shortEs: "Correr", shortEn: "Sprint", es: "Correr / Sprint", en: "Sprint" },
+  { key: "jump", cat: "combat", pad: "X", shortEs: "Saltar", shortEn: "Jump", es: "Saltar", en: "Jump" },
+  { key: "reload", cat: "combat", pad: "B", shortEs: "Recargar", shortEn: "Reload", es: "Recargar arma", en: "Reload" },
+  { key: "enter_vehicle", cat: "combat", pad: "Y", shortEs: "Entrar", shortEn: "Enter", es: "Entrar / Salir vehículo", en: "Enter / Exit Vehicle" },
+  { key: "interact", cat: "combat", pad: "E", shortEs: "Interact.", shortEn: "Interact", es: "Interactuar", en: "Interact" },
+  { key: "weapon_wheel", cat: "combat", pad: "LB", shortEs: "Armas", shortEn: "Weapons", es: "Rueda de armas", en: "Weapon Wheel" },
+  { key: "cover", cat: "combat", pad: "RB", shortEs: "Cubrirse", shortEn: "Cover", es: "Cubrirse", en: "Take Cover" },
+  { key: "crouch", cat: "combat", pad: "LS", shortEs: "Agachar", shortEn: "Crouch", es: "Agacharse / Sigilo", en: "Crouch / Stealth" },
+  { key: "look_behind", cat: "combat", pad: "RS", shortEs: "Mirar atrás", shortEn: "Look Back", es: "Mirar hacia atrás", en: "Look Behind" },
+  { key: "focus", cat: "combat", pad: "LS+RS", shortEs: "Especial", shortEn: "Special", es: "Habilidad especial / Focus", en: "Focus / Special" },
+  { key: "shoot_key", cat: "combat", pad: "RT", shortEs: "Disparo alt", shortEn: "Shoot alt", es: "Tecla disparo alternativa", en: "Alternate Shoot Key" },
+  { key: "aim_key", cat: "combat", pad: "LT", shortEs: "Apuntar alt", shortEn: "Aim alt", es: "Tecla apuntado alternativa", en: "Alternate Aim Key" },
+  // Vehicles
+  { key: "handbrake", cat: "veh", pad: "RB", shortEs: "Freno mano", shortEn: "Handbrake", es: "Freno de mano", en: "Handbrake" },
+  { key: "horn", cat: "veh", pad: "LS", shortEs: "Bocina", shortEn: "Horn", es: "Bocina", en: "Horn" },
+  { key: "headlights", cat: "veh", pad: "B", shortEs: "Luces", shortEn: "Lights", es: "Luces del vehículo", en: "Headlights" },
+  { key: "radio_wheel", cat: "veh", pad: "D←", shortEs: "Radio", shortEn: "Radio", es: "Rueda de radio", en: "Radio Wheel" },
+  // D-Pad & Puzzles
+  { key: "dpad_up", cat: "dpad", pad: "D↑", shortEs: "Teléf / D↑", shortEn: "Phone/D↑", es: "D-Pad Arriba", en: "D-Pad Up" },
+  { key: "dpad_down", cat: "dpad", pad: "D↓", shortEs: "D-Pad ↓", shortEn: "D-Pad ↓", es: "D-Pad Abajo", en: "D-Pad Down" },
+  { key: "dpad_left", cat: "dpad", pad: "D←", shortEs: "D-Pad ←", shortEn: "D-Pad ←", es: "D-Pad Izquierda", en: "D-Pad Left" },
+  { key: "dpad_right", cat: "dpad", pad: "D→", shortEs: "D-Pad →", shortEn: "D-Pad →", es: "D-Pad Derecha", en: "D-Pad Right" },
+  { key: "right_stick_mouse", cat: "dpad", pad: "MOD", shortEs: "Mod R-Stick", shortEn: "RStick Mod", es: "Modificador Stick Derecho", en: "Right Stick Mouse Mod" },
+  { key: "left_stick_drag", cat: "dpad", pad: "PUZ", shortEs: "Arrastre L", shortEn: "L-Drag", es: "Puzles: arrastrar Stick Izq", en: "Puzzle Left Stick Drag" },
+  { key: "right_stick_drag", cat: "dpad", pad: "PUZ", shortEs: "Arrastre R", shortEn: "R-Drag", es: "Puzles: arrastrar Stick Der", en: "Puzzle Right Stick Drag" },
+  // System & Menus
+  { key: "menu", cat: "sys", pad: "MENU", shortEs: "Pausa", shortEn: "Menu", es: "Menú principal", en: "Menu" },
+  { key: "pause", cat: "sys", pad: "PAUSE", shortEs: "Pausa alt", shortEn: "Pause", es: "Pausa", en: "Pause" },
+  { key: "view", cat: "sys", pad: "VIEW", shortEs: "Cámara", shortEn: "View", es: "Cambiar cámara", en: "Change View" },
+  { key: "map", cat: "sys", pad: "MAP", shortEs: "Mapa", shortEn: "Map", es: "Abrir mapa", en: "Open Map" },
+  { key: "confirm", cat: "sys", pad: "A", shortEs: "Aceptar", shortEn: "Confirm", es: "Confirmar en menús", en: "Menu Confirm" },
+  { key: "cancel", cat: "sys", pad: "B", shortEs: "Atrás", shortEn: "Cancel", es: "Cancelar / Atrás", en: "Menu Cancel" },
+];
+
+const KB_ROWS = [
+  [
+    { code: "Esc", label: "Esc", fn: true },
+    { gap: true },
+    { code: "F1", label: "F1", fn: true, hk: "F1" },
+    { code: "F2", label: "F2", fn: true },
+    { code: "F3", label: "F3", fn: true },
+    { code: "F4", label: "F4", fn: true },
+    { gap: true },
+    { code: "F5", label: "F5", fn: true, hk: "A pie" },
+    { code: "F6", label: "F6", fn: true, hk: "Cursor" },
+    { code: "F7", label: "F7", fn: true, hk: "1ª Pers" },
+    { code: "F8", label: "F8", fn: true, hk: "Cám" },
+    { gap: true },
+    { code: "F9", label: "F9", fn: true, hk: "FPS" },
+    { code: "F10", label: "F10", fn: true, hk: "Menú" },
+  ],
+  [
+    { code: "1", label: "1" }, { code: "2", label: "2" }, { code: "3", label: "3" },
+    { code: "4", label: "4" }, { code: "5", label: "5" }, { code: "6", label: "6" },
+    { code: "7", label: "7" }, { code: "8", label: "8" }, { code: "9", label: "9" },
+    { code: "0", label: "0" }, { code: "Backspace", label: "Bksp", cls: "w-175" },
+  ],
+  [
+    { code: "Tab", label: "Tab", cls: "w-150" },
+    { code: "Q", label: "Q" }, { code: "W", label: "W" }, { code: "E", label: "E" },
+    { code: "R", label: "R" }, { code: "T", label: "T" }, { code: "Y", label: "Y" },
+    { code: "U", label: "U" }, { code: "I", label: "I" }, { code: "O", label: "O" },
+    { code: "P", label: "P" }, { code: "[", label: "[", hk: "Sens-" }, { code: "]", label: "]", hk: "Sens+" },
+  ],
+  [
+    { code: "CapsLock", label: "Caps", cls: "w-175" },
+    { code: "A", label: "A" }, { code: "S", label: "S" }, { code: "D", label: "D" },
+    { code: "F", label: "F" }, { code: "G", label: "G" }, { code: "H", label: "H" },
+    { code: "J", label: "J" }, { code: "K", label: "K" }, { code: "L", label: "L" },
+    { code: "Enter", label: "Enter", cls: "w-200" },
+  ],
+  [
+    { code: "Shift", label: "Shift", cls: "w-225" },
+    { code: "Z", label: "Z" }, { code: "X", label: "X" }, { code: "C", label: "C" },
+    { code: "V", label: "V" }, { code: "B", label: "B" }, { code: "N", label: "N" },
+    { code: "M", label: "M" },
+    { gap: true },
+    { code: "Up", label: "↑" },
+  ],
+  [
+    { code: "Ctrl", label: "Ctrl", cls: "w-150" },
+    { code: "Alt", label: "Alt", cls: "w-125" },
+    { code: "Space", label: "Space", cls: "w-space" },
+    { gap: true },
+    { code: "Left", label: "←" }, { code: "Down", label: "↓" }, { code: "Right", label: "→" },
+  ],
+];
+
+function activeControls() {
+  const pid = activePort();
+  if (!app.controlsByPort[pid]) {
+    app.controlsByPort[pid] = {
+      port_id: pid,
+      format: pid === "vodka" || pid === "gimzzy" ? "bindings" : "controls",
+      file_path: "",
+      exists: false,
+      values: {},
+    };
+  }
+  return app.controlsByPort[pid];
+}
+
+function activeControlsSchema() {
+  const pid = activePort();
+  const ctrl = activeControls();
+  if (ctrl.format === "bindings") {
+    return KM_BINDINGS_SCHEMA.filter((item) => !item.vodkaOnly || pid === "vodka");
+  }
+  return KM_CONTROLS_SCHEMA;
+}
+
+function normalizeKeyToken(tok) {
+  const t = String(tok || "").trim();
+  if (!t || t.toLowerCase() === "none") return "";
+  const low = t.toLowerCase();
+  const map = {
+    escape: "Esc", esc: "Esc",
+    control: "Ctrl", ctrl: "Ctrl", lctrl: "Ctrl", rctrl: "Ctrl",
+    shift: "Shift", lshift: "Shift", rshift: "Shift",
+    alt: "Alt", lalt: "Alt", ralt: "Alt",
+    space: "Space", " ": "Space",
+    tab: "Tab", enter: "Enter", return: "Enter",
+    backspace: "Backspace", capslock: "CapsLock",
+    arrowup: "Up", up: "Up",
+    arrowdown: "Down", down: "Down",
+    arrowleft: "Left", left: "Left",
+    arrowright: "Right", right: "Right",
+    mouse1: "Mouse1", lmb: "Mouse1",
+    mouse2: "Mouse2", rmb: "Mouse2",
+    mouse3: "Mouse3", mmb: "Mouse3",
+    mouse4: "Mouse4", mouse5: "Mouse5",
+    wheelup: "WheelUp", wheeldown: "WheelDown",
+  };
+  if (map[low]) return map[low];
+  if (t.length === 1) return t.toUpperCase();
+  if (/^f([1-9]|1[0-2])$/i.test(t)) return t.toUpperCase();
+  return t;
+}
+
+function parseBindSlots(rawVal) {
+  const s = String(rawVal || "").trim();
+  if (!s || s.toLowerCase() === "none") return ["", ""];
+  const parts = s.split(",").map((p) => normalizeKeyToken(p)).filter(Boolean);
+  return [parts[0] || "", parts[1] || ""];
+}
+
+function formatBindSlots(slots, format) {
+  const clean = slots.filter(Boolean);
+  if (!clean.length) return "none";
+  if (format === "controls") {
+    return clean.map((k) => (/^Mouse\d$/i.test(k) ? k : k.toUpperCase())).join(", ");
+  }
+  return clean.join(", ");
+}
+
+function buildKeyReverseMap(schema, values) {
+  const map = new Map(); // normalized key -> array of schema items
+  for (const item of schema) {
+    const slots = parseBindSlots(values[item.key]);
+    for (const tok of slots) {
+      if (!tok) continue;
+      if (!map.has(tok)) map.set(tok, []);
+      map.get(tok).push(item);
+    }
+  }
+  // In controls.ini, LMB/RMB are default shoot/aim when not explicitly reassigned
+  if (activeControls().format === "controls") {
+    if (!map.has("Mouse1")) {
+      map.set("Mouse1", [{ key: "shoot_key", cat: "combat", shortEs: "Disparar", shortEn: "Shoot", es: "Disparar / Acelerar (LMB)", en: "Shoot / Gas (LMB)" }]);
+    }
+    if (!map.has("Mouse2")) {
+      map.set("Mouse2", [{ key: "aim_key", cat: "combat", shortEs: "Apuntar", shortEn: "Aim", es: "Apuntar / Frenar (RMB)", en: "Aim / Brake (RMB)" }]);
+    }
+  }
+  return map;
+}
+
+function renderControlsTab() {
+  const ctrl = activeControls();
+  const vals = ctrl.values || {};
+  const schema = activeControlsSchema();
+  const keyMap = buildKeyReverseMap(schema, vals);
+
+  document.getElementById("kmFilePathNote").textContent = ctrl.file_path
+    ? `${PORT_NAMES[activePort()]} · ${ctrl.file_path}`
+    : t("noPortSelected");
+
+  renderVisualKeyboard(keyMap);
+  renderVisualMouse(keyMap);
+  renderBehaviorSection(ctrl, vals);
+  renderBindingsList(schema, vals);
+}
+
+function renderVisualKeyboard(keyMap) {
+  const board = document.getElementById("kbBoard");
+  board.innerHTML = "";
+  const readout = document.getElementById("kmHoverReadout");
+
+  for (const row of KB_ROWS) {
+    const rowEl = document.createElement("div");
+    rowEl.className = "kb-row";
+    for (const k of row) {
+      if (k.gap) {
+        const g = document.createElement("div");
+        g.className = "kb-gap";
+        rowEl.appendChild(g);
+        continue;
+      }
+      const bound = keyMap.get(k.code) || [];
+      const primary = bound[0];
+      const catCls = primary ? `cat-${primary.cat}` : k.hk ? "cat-sys" : "";
+      const subLabel = primary
+        ? (app.lang === "es" ? primary.shortEs : primary.shortEn) + (bound.length > 1 ? ` +${bound.length - 1}` : "")
+        : k.hk || "";
+
+      const btn = document.createElement("button");
+      btn.className = `kb-key ${k.cls || ""} ${k.fn ? "fn-key" : ""} ${catCls}`;
+      btn.innerHTML = `<span class="k-cap">${k.label}</span><span class="k-act">${escapeHtml(subLabel)}</span>`;
+      btn.addEventListener("mouseenter", () => {
+        if (bound.length) {
+          const names = bound.map((b) => (app.lang === "es" ? b.es : b.en)).join("  ·  ");
+          readout.textContent = `${k.label} → ${names}`;
+        } else if (k.hk) {
+          readout.textContent = `${k.label} → Hotkey (${k.hk})`;
+        } else {
+          readout.textContent = `${k.label} → ${app.lang === "es" ? "Sin asignar" : "Unbound"}`;
+        }
+      });
+      btn.addEventListener("click", () => {
+        if (bound.length === 1) {
+          openKeyCapture(bound[0], 0);
+        } else if (bound.length > 1) {
+          app.kmSearch = k.code;
+          app.kmCategory = "all";
+          document.getElementById("kmSearch").value = k.code;
+          renderBindingsList(activeControlsSchema(), activeControls().values || {});
+        } else {
+          app.kmSearch = "";
+          document.getElementById("kmSearch").value = "";
+          renderBindingsList(activeControlsSchema(), activeControls().values || {});
+        }
+      });
+      rowEl.appendChild(btn);
+    }
+    board.appendChild(rowEl);
+  }
+}
+
+function renderVisualMouse(keyMap) {
+  const rig = document.getElementById("mouseRig");
+  rig.innerHTML = "";
+  const readout = document.getElementById("kmHoverReadout");
+
+  const mkBtn = (code, label, extraCls = "") => {
+    const bound = keyMap.get(code) || [];
+    const primary = bound[0];
+    const catCls = primary ? `cat-${primary.cat}` : "";
+    const actText = primary
+      ? (app.lang === "es" ? primary.shortEs : primary.shortEn)
+      : (app.lang === "es" ? "Libre" : "Free");
+    const el = document.createElement("button");
+    el.className = `mouse-btn ${extraCls} ${catCls}`;
+    el.innerHTML = `<span class="m-code">${label}</span><span class="m-act">${escapeHtml(actText)}</span>`;
+    el.addEventListener("mouseenter", () => {
+      if (bound.length) {
+        readout.textContent = `${code} → ${bound.map((b) => (app.lang === "es" ? b.es : b.en)).join(" · ")}`;
+      } else {
+        readout.textContent = `${code} → ${app.lang === "es" ? "Sin asignar" : "Unbound"}`;
+      }
+    });
+    el.addEventListener("click", () => {
+      if (bound.length >= 1) {
+        openKeyCapture(bound[0], 0);
+      }
+    });
+    return el;
+  };
+
+  const topRow = document.createElement("div");
+  topRow.className = "mouse-top-btns";
+  topRow.appendChild(mkBtn("Mouse1", "M1 · LMB"));
+  topRow.appendChild(mkBtn("Mouse3", "M3"));
+  topRow.appendChild(mkBtn("Mouse2", "M2 · RMB"));
+
+  const sideRow = document.createElement("div");
+  sideRow.className = "mouse-side-btns";
+  sideRow.appendChild(mkBtn("Mouse4", "M4 · Back", "side-btn"));
+  sideRow.appendChild(mkBtn("Mouse5", "M5 · Fwd", "side-btn"));
+
+  const bodyBadge = document.createElement("div");
+  bodyBadge.className = "mouse-body-badge";
+  const sensKey = activeControls().format === "bindings" ? "Sensitivity" : "sensitivity";
+  const sensVal = (activeControls().values || {})[sensKey] || "—";
+  bodyBadge.innerHTML = `<strong>1:1 RAW MOUSE</strong><br/>Sens: ${escapeHtml(sensVal)}`;
+
+  rig.appendChild(topRow);
+  rig.appendChild(sideRow);
+  rig.appendChild(bodyBadge);
+}
+
+function renderBehaviorSection(ctrl, vals) {
+  const fieldsEl = document.getElementById("kmBehaviorFields");
+  const togglesEl = document.getElementById("kmBehaviorToggles");
+  fieldsEl.innerHTML = "";
+  togglesEl.innerHTML = "";
+
+  const isVodka = activePort() === "vodka";
+  const isBindings = ctrl.format === "bindings";
+
+  const addTextOrSelect = (key, labelEs, labelEn, options = null) => {
+    const lbl = document.createElement("label");
+    lbl.className = "field";
+    const span = document.createElement("span");
+    span.textContent = app.lang === "es" ? labelEs : labelEn;
+    lbl.appendChild(span);
+
+    if (options) {
+      const sel = document.createElement("select");
+      for (const [v, text] of options) {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = text;
+        sel.appendChild(o);
+      }
+      sel.value = vals[key] !== undefined ? vals[key] : options[0][0];
+      sel.addEventListener("change", () => saveControlUpdate({ [key]: sel.value }));
+      lbl.appendChild(sel);
+    } else {
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = vals[key] !== undefined ? vals[key] : "";
+      inp.addEventListener("change", () => saveControlUpdate({ [key]: inp.value.trim() }));
+      lbl.appendChild(inp);
+    }
+    fieldsEl.appendChild(lbl);
+  };
+
+  const addToggle = (key, labelEs, labelEn) => {
+    const lbl = document.createElement("label");
+    lbl.className = "toggle-chip";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = String(vals[key] || "0") === "1" || String(vals[key] || "").toLowerCase() === "on";
+    cb.addEventListener("change", () => saveControlUpdate({ [key]: cb.checked ? "1" : "0" }));
+    const sp = document.createElement("span");
+    sp.textContent = app.lang === "es" ? labelEs : labelEn;
+    lbl.appendChild(cb);
+    lbl.appendChild(sp);
+    togglesEl.appendChild(lbl);
+  };
+
+  if (isBindings) {
+    addTextOrSelect("Sensitivity", "Sensibilidad Mouse (cámara)", "Mouse Sensitivity (camera)");
+    if (isVodka) {
+      addTextOrSelect("AimSensitivity", "Sensibilidad apuntado 1:1", "1:1 Aim Sensitivity");
+      addTextOrSelect("Prompts", "Iconos en pantalla", "On-screen Button Prompts", [
+        ["auto", "Auto"],
+        ["keys", "PC Keyboard Keys"],
+        ["playstation", "PlayStation"],
+        ["xbox", "Xbox"],
+      ]);
+      addTextOrSelect("VehicleAutoCenter", "Auto-centrado cámara vehículo", "Vehicle Camera Auto-Center", [
+        ["auto", "Auto (1.5s)"],
+        ["off", "Off"],
+        ["on", "On"],
+      ]);
+      addTextOrSelect("SprintMode", "Modo de Sprint", "Sprint Mode", [
+        ["tap", "Tap A (Auto-tap)"],
+        ["hold", "Hold"],
+      ]);
+    }
+    addToggle("NativeAim", "Apuntado nativo 1:1 (NativeAim)", "Native 1:1 Mouse Aim");
+    addToggle("InvertY", "Invertir eje Y", "Invert Y Axis");
+    addToggle("MenuMouse", "Clic del mouse en menús", "Mouse Clicks in Menus");
+    if (isVodka) {
+      addToggle("KeyboardDriving", "Conducción con teclado (WASD)", "Keyboard Driving (WASD)");
+      addToggle("NativeActions", "Acciones nativas RAGE (H/G/X)", "Native RAGE Actions (H/G/X)");
+      addToggle("WheelWeaponSwitch", "Cambiar arma con rueda", "Scroll-Wheel Weapon Switch");
+    }
+  } else {
+    addTextOrSelect("profile", "Perfil de controles", "Controls Profile", [
+      ["classic", "Classic PC"],
+      ["modern", "Modern"],
+      ["custom", "Custom"],
+    ]);
+    addTextOrSelect("sensitivity", "Sensibilidad Mouse", "Mouse Sensitivity");
+    addTextOrSelect("ads_sensitivity", "Sensibilidad al apuntar (ADS)", "ADS Aim Sensitivity");
+    addTextOrSelect("vehicle_auto_center", "Auto-centrado cámara vehículo", "Vehicle Camera Auto-Center", [
+      ["1", "On"],
+      ["auto", "Auto (1.5s)"],
+      ["0", "Off"],
+    ]);
+    addToggle("keyboard_driving", "Conducción con teclado (WASD)", "Keyboard Driving (WASD)");
+    addToggle("invert_y", "Invertir eje Y", "Invert Y Axis");
+    addToggle("wheel_invert", "Invertir rueda del mouse", "Invert Mouse Wheel");
+    addToggle("lmb_melee", "Golpe con clic izquierdo desarmado", "Unarmed LMB Melee");
+    addToggle("flight_mouse", "Controlar avión con mouse", "Mouse Flight Control");
+  }
+}
+
+const KM_CATS = [
+  { id: "all", i18n: "catAll" },
+  { id: "move", i18n: "kmCatMove" },
+  { id: "combat", i18n: "kmCatCombat" },
+  { id: "veh", i18n: "kmCatVehicle" },
+  { id: "dpad", i18n: "kmCatDpad" },
+  { id: "sys", i18n: "kmCatSys" },
+];
+
+function renderBindingsList(schema, vals) {
+  const pillsEl = document.getElementById("kmCategoryPills");
+  pillsEl.innerHTML = "";
+  for (const c of KM_CATS) {
+    const b = document.createElement("button");
+    b.className = "cat-pill" + (app.kmCategory === c.id ? " active" : "");
+    b.textContent = t(c.i18n);
+    b.addEventListener("click", () => {
+      app.kmCategory = c.id;
+      renderBindingsList(schema, vals);
+    });
+    pillsEl.appendChild(b);
+  }
+
+  const grid = document.getElementById("kmBindingsGrid");
+  grid.innerHTML = "";
+  const q = app.kmSearch.trim().toLowerCase();
+
+  for (const item of schema) {
+    if (app.kmCategory !== "all" && item.cat !== app.kmCategory) continue;
+    const label = app.lang === "es" ? item.es : item.en;
+    const rawVal = vals[item.key] || "";
+    const [slot0, slot1] = parseBindSlots(rawVal);
+
+    if (
+      q &&
+      !label.toLowerCase().includes(q) &&
+      !item.key.toLowerCase().includes(q) &&
+      !slot0.toLowerCase().includes(q) &&
+      !slot1.toLowerCase().includes(q)
+    ) {
+      continue;
+    }
+
+    const row = document.createElement("div");
+    row.className = "km-bind-row";
+    row.innerHTML = `
+      <div class="km-bind-info">
+        <div class="km-bind-title">
+          <span class="lg-dot lg-${item.cat}"></span>
+          <span>${escapeHtml(label)}</span>
+          <span class="pad-pill">${escapeHtml(item.pad)}</span>
+        </div>
+        <div class="f10-key">${escapeHtml(item.key)}</div>
+      </div>
+      <div class="km-bind-slots">
+        <button class="key-slot-btn ${slot0 ? "" : "empty"}" data-slot="0">${escapeHtml(slot0 || "—")}</button>
+        <button class="key-slot-btn ${slot1 ? "" : "empty"}" data-slot="1">${escapeHtml(slot1 || "+ alt")}</button>
+      </div>
+    `;
+    row.querySelector('[data-slot="0"]').addEventListener("click", () => openKeyCapture(item, 0));
+    row.querySelector('[data-slot="1"]').addEventListener("click", () => openKeyCapture(item, 1));
+    grid.appendChild(row);
+  }
+}
+
+function openKeyCapture(item, slotIdx) {
+  app.captureTarget = { item, slotIdx };
+  const label = app.lang === "es" ? item.es : item.en;
+  document.getElementById("captureActionTitle").textContent =
+    `${label} (${slotIdx === 0 ? "1" : "Alt"})`;
+  document.getElementById("keyCaptureModal").classList.remove("hidden");
+  setTimeout(() => document.getElementById("captureStage").focus(), 30);
+}
+
+function closeKeyCapture() {
+  app.captureTarget = null;
+  document.getElementById("keyCaptureModal").classList.add("hidden");
+}
+
+async function commitCapturedKey(token) {
+  if (!app.captureTarget) return;
+  const { item, slotIdx } = app.captureTarget;
+  const ctrl = activeControls();
+  const vals = ctrl.values || {};
+  const slots = parseBindSlots(vals[item.key]);
+  slots[slotIdx] = normalizeKeyToken(token);
+  // Deduplicate if primary and alt ended up identical
+  if (slots[0] && slots[0] === slots[1]) slots[1] = "";
+  const formatted = formatBindSlots(slots, ctrl.format);
+  closeKeyCapture();
+  const updates = { [item.key]: formatted };
+  if (ctrl.format === "controls") updates.profile = "custom";
+  await saveControlUpdate(updates);
+}
+
+async function saveControlUpdate(updates) {
+  const pid = activePort();
+  try {
+    const updated = await invoke("write_controls", {
+      port_id: pid,
+      values: updates,
+    });
+    app.controlsByPort[pid] = updated;
+    renderControlsTab();
+    const firstKey = Object.keys(updates)[0];
+    setStatus(`${t("controlsSaved")}: ${firstKey} = ${updates[firstKey]}`);
+  } catch (err) {
+    setStatus(err.message, "error");
+  }
+}
+
+function keyEventToIniToken(e) {
+  if (e.code === "Space") return "Space";
+  if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.key === "Shift") return "Shift";
+  if (e.code === "ControlLeft" || e.code === "ControlRight" || e.key === "Control") return "Ctrl";
+  if (e.code === "AltLeft" || e.code === "AltRight" || e.key === "Alt") return "Alt";
+  if (e.code === "Tab") return "Tab";
+  if (e.code === "CapsLock") return "CapsLock";
+  if (e.code === "Enter" || e.code === "NumpadEnter") return "Enter";
+  if (e.code === "Backspace") return "Backspace";
+  if (e.code === "ArrowUp") return "Up";
+  if (e.code === "ArrowDown") return "Down";
+  if (e.code === "ArrowLeft") return "Left";
+  if (e.code === "ArrowRight") return "Right";
+  if (e.code.startsWith("Key") && e.code.length === 4) return e.code[3];
+  if (e.code.startsWith("Digit") && e.code.length === 6) return e.code[5];
+  if (/^F([1-9]|1[0-2])$/.test(e.code)) return e.code;
+  return normalizeKeyToken(e.key);
+}
+
+function bindControlsEvents() {
+  document.getElementById("kmSearch").addEventListener("input", (e) => {
+    app.kmSearch = e.target.value;
+    renderBindingsList(activeControlsSchema(), activeControls().values || {});
+  });
+
+  document.getElementById("btnReloadControls").addEventListener("click", async () => {
+    const pid = activePort();
+    try {
+      app.controlsByPort[pid] = await invoke("read_controls", { port_id: pid });
+      renderControlsTab();
+      setStatus(`Reloaded controls (${PORT_NAMES[pid]}).`);
+    } catch (err) {
+      setStatus(err.message, "error");
+    }
+  });
+
+  document.getElementById("btnResetControls").addEventListener("click", async () => {
+    if (!confirm(t("confirmResetControls"))) return;
+    const pid = activePort();
+    try {
+      app.controlsByPort[pid] = await invoke("reset_controls", { port_id: pid });
+      renderControlsTab();
+      setStatus(t("controlsResetOk"));
+    } catch (err) {
+      setStatus(err.message, "error");
+    }
+  });
+
+  document.getElementById("btnCaptureCancel").addEventListener("click", closeKeyCapture);
+  document.getElementById("btnCaptureClear").addEventListener("click", () => commitCapturedKey(""));
+
+  document.querySelectorAll("[data-pick-key]").forEach((btn) => {
+    btn.addEventListener("click", () => commitCapturedKey(btn.dataset.pickKey));
+  });
+
+  // Live keyboard listener while capture modal is open
+  window.addEventListener("keydown", (e) => {
+    if (!app.captureTarget) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      closeKeyCapture();
+      return;
+    }
+    if (e.key === "Delete") {
+      commitCapturedKey("");
+      return;
+    }
+    const tok = keyEventToIniToken(e);
+    if (tok) commitCapturedKey(tok);
+  });
+
+  // Live mouse button listener inside the capture stage
+  const stage = document.getElementById("captureStage");
+  stage.addEventListener("contextmenu", (e) => e.preventDefault());
+  stage.addEventListener("mousedown", (e) => {
+    if (!app.captureTarget) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const map = { 0: "Mouse1", 2: "Mouse2", 1: "Mouse3", 3: "Mouse4", 4: "Mouse5" };
+    if (map[e.button]) commitCapturedKey(map[e.button]);
+  });
+}

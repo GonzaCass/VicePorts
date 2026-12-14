@@ -30,6 +30,7 @@
 - **Complete In-Game F10 Settings Editor:** Browse, search, and modify ~85 in-game F10 settings (upscaling, DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex & Frame Warp, HDR10, First-Person FOV, Post-Processing toggles, Ray Tracing, Shadows, Global Illumination, Water, Foliage, Crowd/Traffic Density, Draw Scale, Textures & Engine flags) with **two-way sync** to `<Data>\7952987A\settings.ini`.
 - **Automatic Display Detection:** Detects every connected monitor's physical resolution, refresh rate (Hz), and aspect ratio (including Ultrawide 21:9 / 32:9) and offers one-click native resolution selection.
 - **Graphics Presets (Built-in & Custom):** Switch instantly between *Console Default*, *Max Performance (8 GB VRAM)*, *Balanced Sweet Spot*, *High Fidelity (12 GB+)*, *Ultra Showcase (16 GB+)*, *Crisp & Clean (No Post-FX)*, or save your own custom presets.
+- **Visual Keyboard & Mouse Studio:** Interactive QWERTY keyboard and 5-button gaming mouse map color-coded by category, click-to-rebind primary & alternate keys/mouse buttons, sensitivity & driving controls, and live sync to `bindings.ini` (VODKA/GIMZZY) and `controls.ini` (Darner/Dagorhir/CNF).
 - **Save Game Manager (Backup, Export, Import & Cross-Port Transfer):**
   - Automatic rolling pre-launch backups (optional).
   - Manual labeled backups with SHA-256 integrity verification (`saves`, `storage`, `settings.ini`).
@@ -45,6 +46,7 @@
 
 ![Play & Presets](docs/screenshot-play.png)
 ![F10 Settings](docs/screenshot-f10.png)
+![Keyboard & Mouse](docs/screenshot-controls.png)
 ![Save Manager](docs/screenshot-saves.png)
 
 ### Usage
@@ -77,6 +79,7 @@ cargo build --release
 - **Todos los ajustes del menú F10 integrados:** Busca, filtra y modifica ~85 ajustes del menú F10 dentro del juego (escalado DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex, HDR10, FOV en primera persona, post-proceso, Ray Tracing, sombras, iluminación global, agua, vegetación, densidad de peatones/tráfico, distancia de dibujado, texturas y motor) con **sincronización bidireccional** con `<Data>\7952987A\settings.ini`.
 - **Detección automática del monitor:** Detecta la resolución física real, tasa de refresco (Hz) y relación de aspecto de tus monitores (incluyendo Ultrawide 21:9 / 32:9) y ofrece aplicarla con un clic.
 - **Presets gráficos establecidos y personalizados:** Aplica perfiles listos (*Original de Consola*, *Máximo Rendimiento 8 GB VRAM*, *Equilibrado*, *Alta Fidelidad 12 GB+*, *Ultra Showcase 16 GB+*, *Imagen Nítida sin Post-FX*) o guarda tus propios presets.
+- **Estudio visual de Teclado y Mouse:** Mapa interactivo del teclado QWERTY y mouse de 5 botones por categorías, remapeo por clic (tecla principal y alternativa), ajustes de sensibilidad y conducción, y sincronización directa con `bindings.ini` (VODKA/GIMZZY) y `controls.ini` (Darner/Dagorhir/CNF).
 - **Gestor completo de partidas guardadas (Backup, Exportar, Importar y Transferir):**
   - Backups automáticos opcionales antes de iniciar el juego.
   - Backups manuales con etiqueta y verificación SHA-256 (`saves`, `storage`, `settings.ini`).

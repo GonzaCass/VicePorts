@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod config;
+mod controls;
 mod display;
 mod errors;
 mod ini;
@@ -156,10 +157,12 @@ fn build_bootstrap_payload(state: &LauncherState) -> Value {
     let presets = builtin_presets();
     let mut ini_by_port = serde_json::Map::new();
     let mut saves_by_port = serde_json::Map::new();
+    let mut controls_by_port = serde_json::Map::new();
     for id in PORT_ORDER {
         let p = state.profile(id);
         ini_by_port.insert(id.to_string(), json!(read_settings_ini(&p.data)));
         saves_by_port.insert(id.to_string(), json!(inspect_saves(id, &p.data)));
+        controls_by_port.insert(id.to_string(), json!(controls::read_controls(id, &p.root, &p.data)));
     }
     let backups = list_all_backups();
     let cpu = detect_cpu_info();
@@ -173,6 +176,7 @@ fn build_bootstrap_payload(state: &LauncherState) -> Value {
         "presets": presets,
         "ini_by_port": ini_by_port,
         "saves_by_port": saves_by_port,
+        "controls_by_port": controls_by_port,
         "backups": backups,
         "backups_dir": save_backups_root().to_string_lossy(),
         "is_game_running": is_game_running(),
@@ -215,6 +219,37 @@ fn handle_ipc_request(
                 let data_dir = state_arc.lock().unwrap().profile(port_id).data.clone();
                 write_settings_ini(&data_dir, &updates)?;
                 Ok(json!(read_settings_ini(&data_dir)))
+            }
+            "read_controls" => {
+                let port_id = payload["port_id"].as_str().unwrap_or("vodka");
+                let (root, data) = {
+                    let st = state_arc.lock().unwrap();
+                    let p = st.profile(port_id);
+                    (p.root.clone(), p.data.clone())
+                };
+                Ok(json!(controls::read_controls(port_id, &root, &data)))
+            }
+            "write_controls" => {
+                let port_id = payload["port_id"].as_str().unwrap_or("vodka");
+                let updates: BTreeMap<String, String> =
+                    serde_json::from_value(payload["values"].clone())
+                        .map_err(|e| format!("Invalid controls payload: {}", e))?;
+                let (root, data) = {
+                    let st = state_arc.lock().unwrap();
+                    let p = st.profile(port_id);
+                    (p.root.clone(), p.data.clone())
+                };
+                Ok(json!(controls::write_controls(port_id, &root, &data, &updates)?))
+            }
+            "reset_controls" => {
+                let port_id = payload["port_id"].as_str().unwrap_or("vodka");
+                let (root, data) = {
+                    let st = state_arc.lock().unwrap();
+                    let p = st.profile(port_id);
+                    (p.root.clone(), p.data.clone())
+                };
+                let defaults = controls::default_bindings_map(port_id);
+                Ok(json!(controls::write_controls(port_id, &root, &data, &defaults)?))
             }
             "choose_game" => {
                 let picked = rfd::FileDialog::new()

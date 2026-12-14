@@ -1,4 +1,5 @@
 use crate::config::{find_port, get_port_exe, PortProfile};
+use crate::controls::{controls_file_path, controls_format};
 use crate::errors::{latest_log_path, logs_dir};
 use crate::ini::write_settings_ini;
 use crate::saves::{create_backup, inspect_saves};
@@ -279,8 +280,15 @@ pub fn build_port_command(
 
     if id == "gimzzy" {
         cmd.env("LARP_OWNED", "none");
-        if bin.join("bindings.ini").is_file() {
-            cmd.env("LARP_MNK_BINDINGS", bin.join("bindings.ini"));
+    }
+
+    // Wire bindings.ini / controls.ini explicitly when present
+    let ctrl_path = controls_file_path(id, &profile.root, &profile.data);
+    if ctrl_path.is_file() {
+        if controls_format(id) == "bindings" {
+            cmd.env("LARP_MNK_BINDINGS", &ctrl_path);
+        } else {
+            cmd.env(ek("CONTROLS_INI"), &ctrl_path);
         }
     }
 

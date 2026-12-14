@@ -18,7 +18,7 @@
           <div class="brand-text">
             <div class="brand-row">
               <h1>VICE PORTS</h1>
-              <span class="version-pill" id="appVersionBadge">v2.3.0</span>
+              <span class="version-pill" id="appVersionBadge">v2.4.0</span>
               <span class="launcher-update-pill hidden" id="launcherUpdatePill"></span>
             </div>
             <p class="game-path-line" id="heroGamePath">—</p>
@@ -118,6 +118,10 @@
         <span class="tab-dot"></span>
         <span data-i18n="tabF10">Ajustes F10</span>
         <span class="tab-count" id="f10ModifiedCount">0</span>
+      </button>
+      <button class="tab-btn" data-tab="controls">
+        <span class="tab-dot"></span>
+        <span data-i18n="tabControls">Teclado y Mouse</span>
       </button>
       <button class="tab-btn" data-tab="saves">
         <span class="tab-dot"></span>
@@ -322,6 +326,72 @@
         <div class="f10-list" id="f10SettingsList"></div>
       </section>
 
+      <!-- TAB 2B: KEYBOARD & MOUSE LAYOUT -->
+      <section class="tab-panel" id="panel-controls">
+        <!-- VISUAL KEYBOARD + MOUSE MAP -->
+        <div class="card km-visual-card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="kmLayoutTitle">Mapa visual de Teclado y Mouse</h2>
+              <p class="muted" id="kmFilePathNote">—</p>
+            </div>
+            <div class="row-actions">
+              <button class="ghost-btn small-btn" id="btnReloadControls" data-i18n="reloadControls">Recargar archivo</button>
+              <button class="danger-btn small-btn" id="btnResetControls" data-i18n="resetControls">Restaurar controles</button>
+            </div>
+          </div>
+
+          <div class="km-legend">
+            <span class="legend-item"><i class="lg-dot lg-move"></i><span data-i18n="kmCatMove">Movimiento</span></span>
+            <span class="legend-item"><i class="lg-dot lg-combat"></i><span data-i18n="kmCatCombat">Combate / Acción</span></span>
+            <span class="legend-item"><i class="lg-dot lg-veh"></i><span data-i18n="kmCatVehicle">Vehículos / Aviones</span></span>
+            <span class="legend-item"><i class="lg-dot lg-dpad"></i><span data-i18n="kmCatDpad">D-Pad / Cámara</span></span>
+            <span class="legend-item"><i class="lg-dot lg-sys"></i><span data-i18n="kmCatSys">Menú / Hotkeys</span></span>
+            <span class="km-hover-readout" id="kmHoverReadout" data-i18n="kmHoverHint">Haz clic en cualquier tecla o botón del mouse para editar su acción.</span>
+          </div>
+
+          <div class="km-hardware-wrap">
+            <div class="kb-board" id="kbBoard"></div>
+            <div class="mouse-rig" id="mouseRig"></div>
+          </div>
+
+          <div class="hotkeys-strip">
+            <span class="hk-chip"><b>F5</b> <span data-i18n="hkF5">A pie</span></span>
+            <span class="hk-chip"><b>F6</b> <span data-i18n="hkF6">Cursor</span></span>
+            <span class="hk-chip"><b>F7</b> <span data-i18n="hkF7">1.ª Persona</span></span>
+            <span class="hk-chip"><b>F8</b> <span data-i18n="hkF8">Auto-centro</span></span>
+            <span class="hk-chip"><b>F9</b> <span data-i18n="hkF9">Rendimiento</span></span>
+            <span class="hk-chip"><b>F10 / F1</b> <span data-i18n="hkF10">Menú ajustes</span></span>
+            <span class="hk-chip"><b>[ / ]</b> <span data-i18n="hkSens">Sensibilidad</span></span>
+            <span class="hk-chip"><b>Alt+Enter</b> <span data-i18n="hkFs">Pantalla completa</span></span>
+          </div>
+        </div>
+
+        <!-- MOUSE & DRIVING BEHAVIOR -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="kmMouseTitle">Sensibilidad, Mouse y Conducción</h2>
+              <p class="muted" data-i18n="kmMouseSubtitle">En VODKA los cambios en bindings.ini se recargan en vivo dentro del juego.</p>
+            </div>
+          </div>
+          <div class="fields-grid" id="kmBehaviorFields"></div>
+          <div class="toggles-row" id="kmBehaviorToggles"></div>
+        </div>
+
+        <!-- REBINDABLE ACTIONS LIST -->
+        <div class="card">
+          <div class="f10-toolbar">
+            <div class="search-box">
+              <span class="search-icon">⌕</span>
+              <input type="text" id="kmSearch" data-i18n-placeholder="searchKmPlaceholder" placeholder="Buscar acción o tecla (ej. disparar, cubrirse, Shift, Mouse2, freno...)" />
+            </div>
+            <div class="cat-pills" id="kmCategoryPills" style="margin-top:0;"></div>
+          </div>
+          <div class="km-bindings-grid" id="kmBindingsGrid"></div>
+        </div>
+      </section>
+
       <!-- TAB 3: SAVE GAME MANAGER -->
       <section class="tab-panel" id="panel-saves">
         <div class="saves-overview-grid" id="savesOverviewGrid"></div>
@@ -472,6 +542,29 @@
       <div class="modal-actions">
         <button class="ghost-btn small-btn" id="btnCancelPresetModal" data-i18n="cancel">Cancelar</button>
         <button class="primary-btn small-btn" id="btnConfirmPresetModal" data-i18n="save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL FOR LIVE KEY / MOUSE CAPTURE -->
+  <div class="modal-backdrop hidden" id="keyCaptureModal">
+    <div class="modal-card capture-modal-card">
+      <h3 id="captureActionTitle">—</h3>
+      <p class="muted" data-i18n="capturePrompt">Presiona cualquier tecla o haz clic con el botón del mouse que quieras asignar.</p>
+      <div class="capture-stage" id="captureStage" tabindex="0">
+        <span class="capture-pulse"></span>
+        <span data-i18n="captureWaiting">Esperando tecla o botón del mouse...</span>
+      </div>
+      <div class="capture-quick-mouse">
+        <button class="secondary-btn small-btn" data-pick-key="Mouse1">Mouse1 (LMB)</button>
+        <button class="secondary-btn small-btn" data-pick-key="Mouse2">Mouse2 (RMB)</button>
+        <button class="secondary-btn small-btn" data-pick-key="Mouse3">Mouse3 (Wheel)</button>
+        <button class="secondary-btn small-btn" data-pick-key="Mouse4">Mouse4 (Back)</button>
+        <button class="secondary-btn small-btn" data-pick-key="Mouse5">Mouse5 (Fwd)</button>
+      </div>
+      <div class="modal-actions">
+        <button class="danger-btn small-btn" id="btnCaptureClear" data-i18n="clearBind">Quitar tecla</button>
+        <button class="ghost-btn small-btn" id="btnCaptureCancel" data-i18n="cancel">Cancelar</button>
       </div>
     </div>
   </div>
