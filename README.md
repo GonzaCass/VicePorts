@@ -1,0 +1,95 @@
+<p align="center">
+  <img src="assets/icon.png" alt="Vice Ports" width="112" />
+</p>
+
+<h1 align="center">Vice Ports</h1>
+
+<p align="center">
+  <strong>Portable GTA VI Xbox-to-PC Port Launcher — Single-file Windows x64 executable</strong><br />
+  <em>Launcher portable para ports de GTA VI (VODKA, GIMZZY, CNF / LarpCity) en un único ejecutable para Windows x64</em>
+</p>
+
+<p align="center">
+  <a href="#english">English</a> · <a href="#español">Español</a>
+</p>
+
+---
+
+<a id="english"></a>
+
+## English
+
+**Vice Ports** is a lightweight, single-file portable launcher written in Rust + WebView2 for managing and launching Xbox Series-to-PC compatibility ports (**VODKA**, **GIMZZY**, and **CNF / LarpCity**) right beside your `game_scarlett_master.exe`.
+
+> **Disclaimer:** Vice Ports contains **no game files, assets, saves, or proprietary SDK binaries**. You must supply your own copy of the game.
+
+### Features
+
+- **Single Portable Executable:** Drop `Vice Ports.exe` directly next to `game_scarlett_master.exe` — zero extra DLLs, zero installer, instant auto-detection.
+- **VODKA First + Multi-Port Switching:** Manage **VODKA** (first & default), **GIMZZY**, and **CNF / LarpCity** with independent profiles, data folders, and shader caches.
+- **Complete In-Game F10 Settings Editor:** Browse, search, and modify ~85 in-game F10 settings (upscaling, DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex & Frame Warp, HDR10, First-Person FOV, Post-Processing toggles, Ray Tracing, Shadows, Global Illumination, Water, Foliage, Crowd/Traffic Density, Draw Scale, Textures & Engine flags) with **two-way sync** to `<Data>\7952987A\settings.ini`.
+- **Automatic Display Detection:** Detects every connected monitor's physical resolution, refresh rate (Hz), and aspect ratio (including Ultrawide 21:9 / 32:9) and offers one-click native resolution selection.
+- **Graphics Presets (Built-in & Custom):** Switch instantly between *Console Default*, *Max Performance (8 GB VRAM)*, *Balanced Sweet Spot*, *High Fidelity (12 GB+)*, *Ultra Showcase (16 GB+)*, *Crisp & Clean (No Post-FX)*, or save your own custom presets.
+- **Save Game Manager (Backup, Export, Import & Cross-Port Transfer):**
+  - Automatic rolling pre-launch backups (optional).
+  - Manual labeled backups with SHA-256 integrity verification (`saves`, `storage`, `settings.ini`).
+  - Export and import `.zip` archives with automatic pre-import safety snapshots.
+  - One-click save transfer between **VODKA**, **GIMZZY**, and **CNF**.
+- **Automatic Port & Launcher Updates:**
+  - Automatically checks GitHub / Gitea releases for all installed ports on startup, verifies SHA-256 checksums + Windows Defender scan, preserves saves and shader caches, and prepares VODKA runtimes.
+  - Built-in launcher auto-updater checks `GonzaCass/VicePorts` releases, verifies SHA-256, and swaps the portable executable cleanly.
+- **Bilingual Interface:** Instant live switch between **Spanish (ES)** and **English (EN)**.
+- **Firewall Offline Toggle & F10 Restart Support:** Optional Windows Firewall outbound block for both the game and port executable, plus automatic relaunch on F10 Restart (`exit code 199`).
+
+### Screenshots
+
+![Play & Presets](docs/screenshot-play.png)
+![F10 Settings](docs/screenshot-f10.png)
+![Save Manager](docs/screenshot-saves.png)
+
+### Usage
+
+1. Download `Vice Ports.exe` from the [latest release](https://github.com/GonzaCass/VicePorts/releases/latest).
+2. Place `Vice Ports.exe` inside your game folder beside `game_scarlett_master.exe`.
+3. Double-click `Vice Ports.exe` — your game, monitor resolution, and existing ports are detected automatically.
+
+### Build from source
+
+```powershell
+cargo build --release
+# Output: target\release\Vice Ports.exe
+```
+
+---
+
+<a id="español"></a>
+
+## Español
+
+**Vice Ports** es un launcher liviano y portable en un único ejecutable (Rust + WebView2) diseñado para gestionar y ejecutar los ports de compatibilidad de GTA VI para PC (**VODKA**, **GIMZZY** y **CNF / LarpCity**) directamente al lado de `game_scarlett_master.exe`.
+
+> **Aviso:** Vice Ports **no incluye archivos del juego, recursos, partidas guardadas ni binarios propietarios**. Debes aportar tu propia copia del juego.
+
+### Características
+
+- **Un único ejecutable portable:** Coloca `Vice Ports.exe` junto a `game_scarlett_master.exe` — sin DLLs extra, sin instalador y con detección automática.
+- **VODKA primero + soporte multi-port:** Gestiona **VODKA** (primero y predeterminado), **GIMZZY** y **CNF / LarpCity** con perfiles, carpetas de datos y cachés de shaders independientes.
+- **Todos los ajustes del menú F10 integrados:** Busca, filtra y modifica ~85 ajustes del menú F10 dentro del juego (escalado DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex, HDR10, FOV en primera persona, post-proceso, Ray Tracing, sombras, iluminación global, agua, vegetación, densidad de peatones/tráfico, distancia de dibujado, texturas y motor) con **sincronización bidireccional** con `<Data>\7952987A\settings.ini`.
+- **Detección automática del monitor:** Detecta la resolución física real, tasa de refresco (Hz) y relación de aspecto de tus monitores (incluyendo Ultrawide 21:9 / 32:9) y ofrece aplicarla con un clic.
+- **Presets gráficos establecidos y personalizados:** Aplica perfiles listos (*Original de Consola*, *Máximo Rendimiento 8 GB VRAM*, *Equilibrado*, *Alta Fidelidad 12 GB+*, *Ultra Showcase 16 GB+*, *Imagen Nítida sin Post-FX*) o guarda tus propios presets.
+- **Gestor completo de partidas guardadas (Backup, Exportar, Importar y Transferir):**
+  - Backups automáticos opcionales antes de iniciar el juego.
+  - Backups manuales con etiqueta y verificación SHA-256 (`saves`, `storage`, `settings.ini`).
+  - Exportar e importar archivos `.zip` creando siempre un respaldo de seguridad automático previo.
+  - Transferencia directa de partidas entre **VODKA**, **GIMZZY** y **CNF**.
+- **Actualizaciones automáticas de ports y del launcher:**
+  - Comprueba automáticamente nuevas versiones de los ports instalados al iniciar, verifica SHA-256 y Windows Defender y conserva tus partidas y caché.
+  - Auto-actualizador del launcher desde `GonzaCass/VicePorts` con verificación SHA-256 y reemplazo atómico del `.exe`.
+- **Bilingüe (ES / EN):** Cambio instantáneo de idioma entre español e inglés.
+- **Modo sin red y reinicio F10:** Bloqueo opcional de salida en Windows Firewall y reinicio automático cuando usas *Restart now* en F10 (código `199`).
+
+### Uso
+
+1. Descarga `Vice Ports.exe` desde la [última versión](https://github.com/GonzaCass/VicePorts/releases/latest).
+2. Copia `Vice Ports.exe` dentro de la carpeta del juego al lado de `game_scarlett_master.exe`.
+3. Abre `Vice Ports.exe`: detecta automáticamente el juego, la resolución de tu monitor y tus ports instalados.

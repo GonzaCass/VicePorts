@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vice Ports</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- HERO HEADER WITH NANO BANANA ARTWORK -->
+    <header class="hero">
+      <img class="hero-bg" src="/assets/hero.jpg" alt="" />
+      <div class="hero-scrim"></div>
+      <div class="hero-content">
+        <div class="hero-brand">
+          <img class="app-icon" src="/assets/icon.png" alt="Vice Ports" />
+          <div class="brand-text">
+            <div class="brand-row">
+              <h1>VICE PORTS</h1>
+              <span class="version-pill" id="appVersionBadge">v2.0.0</span>
+              <span class="launcher-update-pill hidden" id="launcherUpdatePill"></span>
+            </div>
+            <p class="game-path-line" id="heroGamePath">—</p>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button class="ghost-btn" id="btnCheckUpdates" title="Check updates">
+            <span class="btn-icon">↻</span>
+            <span data-i18n="checkUpdates">Buscar actualizaciones</span>
+          </button>
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button class="lang-btn" data-lang="es">ES</button>
+            <button class="lang-btn" data-lang="en">EN</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- PORT SELECTOR STRIP (VODKA FIRST!) -->
+    <section class="ports-strip" id="portsStrip">
+      <div class="port-card active" data-port="vodka" tabindex="0">
+        <img class="port-badge" src="/assets/badge_vodka.jpg" alt="VODKA" />
+        <div class="port-meta">
+          <div class="port-head">
+            <span class="port-name">VODKA</span>
+            <span class="port-tag vodka-tag" data-i18n="recommended">Recomendado</span>
+          </div>
+          <div class="port-ver-row">
+            <span class="port-ver" id="ver-vodka">—</span>
+            <span class="port-upd-badge hidden" id="upd-vodka"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="port-card" data-port="gimzzy" tabindex="0">
+        <img class="port-badge" src="/assets/badge_gimzzy.jpg" alt="GIMZZY" />
+        <div class="port-meta">
+          <div class="port-head">
+            <span class="port-name">GIMZZY</span>
+          </div>
+          <div class="port-ver-row">
+            <span class="port-ver" id="ver-gimzzy">—</span>
+            <span class="port-upd-badge hidden" id="upd-gimzzy"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="port-card" data-port="cnf" tabindex="0">
+        <img class="port-badge" src="/assets/badge_cnf.jpg" alt="CNF" />
+        <div class="port-meta">
+          <div class="port-head">
+            <span class="port-name">CNF / LarpCity</span>
+          </div>
+          <div class="port-ver-row">
+            <span class="port-ver" id="ver-cnf">—</span>
+            <span class="port-upd-badge hidden" id="upd-cnf"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- NAVIGATION TABS -->
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="play">
+        <span class="tab-dot"></span>
+        <span data-i18n="tabPlay">Jugar y Presets</span>
+      </button>
+      <button class="tab-btn" data-tab="f10">
+        <span class="tab-dot"></span>
+        <span data-i18n="tabF10">Ajustes F10</span>
+        <span class="tab-count" id="f10ModifiedCount">0</span>
+      </button>
+      <button class="tab-btn" data-tab="saves">
+        <span class="tab-dot"></span>
+        <span data-i18n="tabSaves">Partidas Guardadas</span>
+        <span class="tab-count" id="savesBackupCount">0</span>
+      </button>
+      <button class="tab-btn" data-tab="updates">
+        <span class="tab-dot"></span>
+        <span data-i18n="tabUpdates">Actualizaciones y Rutas</span>
+        <span class="tab-count hidden accent-count" id="updatesAvailCount">0</span>
+      </button>
+    </nav>
+
+    <!-- MAIN SCROLLABLE WORKSPACE -->
+    <main class="workspace">
+      <!-- TAB 1: PLAY & QUICK SETUP -->
+      <section class="tab-panel active" id="panel-play">
+        <!-- LAUNCHER UPDATE BANNER (hidden unless update available) -->
+        <div class="update-callout hidden" id="launcherUpdateBanner">
+          <div class="callout-info">
+            <strong id="launcherUpdateTitle">Nueva versión de Vice Ports disponible</strong>
+            <span id="launcherUpdateDesc"></span>
+          </div>
+          <button class="primary-btn small-btn" id="btnInstallLauncherUpdate" data-i18n="installUpdate">Actualizar ahora</button>
+        </div>
+
+        <!-- MONITOR DETECTION + PRESETS ROW -->
+        <div class="card monitor-card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="monitorDetectedTitle">Monitor detectado</h2>
+              <p class="muted" id="monitorSummary">—</p>
+            </div>
+            <div class="monitor-actions" id="monitorButtons"></div>
+          </div>
+        </div>
+
+        <!-- GRAPHICS PRESETS -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="presetsTitle">Presets gráficos</h2>
+              <p class="muted" data-i18n="presetsSubtitle">Aplica perfiles listos para usar que ajustan resolución, escalado y parámetros F10.</p>
+            </div>
+            <button class="secondary-btn small-btn" id="btnSaveCustomPreset" data-i18n="saveCustomPreset">+ Guardar preset actual</button>
+          </div>
+          <div class="presets-grid" id="presetsGrid"></div>
+        </div>
+
+        <!-- QUICK GRAPHICS & LAUNCH SETTINGS -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="quickConfigTitle">Configuración principal</h2>
+              <p class="muted" id="activePortPathLine">—</p>
+            </div>
+            <button class="ghost-btn small-btn" id="btnJumpF10" data-i18n="openAllF10">Ver todos los ajustes F10 →</button>
+          </div>
+
+          <div class="fields-grid">
+            <label class="field">
+              <span data-i18n="lblResolution">Resolución</span>
+              <select id="qResolution"></select>
+            </label>
+            <label class="field hidden" id="customResField">
+              <span data-i18n="lblCustomRes">Resolución personalizada (Ancho x Alto)</span>
+              <input type="text" id="qCustomRes" placeholder="2560x1440" />
+            </label>
+            <label class="field">
+              <span data-i18n="lblConsole">Perfil de consola</span>
+              <select id="qConsole">
+                <option value="Series S">Xbox Series S</option>
+                <option value="Series X">Xbox Series X</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="lblDisplay">Modo de pantalla</span>
+              <select id="qDisplay">
+                <option value="Sin bordes" data-i18n-opt="borderless">Sin bordes (Borderless)</option>
+                <option value="Ventana" data-i18n-opt="windowed">Ventana (Windowed)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="lblFps">Límite de FPS base</span>
+              <select id="qFps">
+                <option value="default">Default (30)</option>
+                <option value="20">20 FPS</option>
+                <option value="30">30 FPS</option>
+                <option value="40">40 FPS</option>
+                <option value="60">60 FPS</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="lblUpscaler">Upscaler</span>
+              <select id="qUpscaler">
+                <option value="default">Default</option>
+                <option value="off">Off (TAAU)</option>
+                <option value="dlss">NVIDIA DLSS</option>
+                <option value="fsr">AMD FSR</option>
+                <option value="xess">Intel XeSS</option>
+                <option value="dittosr">DittoSR</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="lblUpscalerMode">Calidad de escalado</span>
+              <select id="qUpscalerMode">
+                <option value="default">Default</option>
+                <option value="native">Native / DLAA</option>
+                <option value="ultra quality">Ultra Quality</option>
+                <option value="quality">Quality</option>
+                <option value="balanced">Balanced</option>
+                <option value="performance">Performance</option>
+                <option value="ultra performance">Ultra Performance</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="lblFrameGen">Frame Generation</span>
+              <select id="qFrameGen">
+                <option value="default">Default</option>
+                <option value="off">Off</option>
+                <option value="2x">2x</option>
+                <option value="3x">3x</option>
+                <option value="4x">4x</option>
+                <option value="5x">5x</option>
+                <option value="6x">6x</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="lblFrameGenerator">Generador de cuadros</span>
+              <select id="qFrameGenerator">
+                <option value="default">Default</option>
+                <option value="dlss">NVIDIA DLSS (Streamline)</option>
+                <option value="fsr">AMD FSR</option>
+                <option value="xess">Intel XeSS</option>
+                <option value="mvfg">MVFG</option>
+                <option value="ditto">Ditto</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="lblReflex">NVIDIA Reflex</span>
+              <select id="qReflex">
+                <option value="default">Default</option>
+                <option value="off">Off</option>
+                <option value="on">On</option>
+                <option value="boost">On + Boost</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="lblStreamBudget">Presupuesto VRAM Streaming (MB)</span>
+              <select id="qStreamBudget">
+                <option value="default">Default</option>
+                <option value="2000">2000 MB</option>
+                <option value="3000">3000 MB</option>
+                <option value="4000">4000 MB</option>
+                <option value="5000">5000 MB</option>
+                <option value="6000">6000 MB</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="toggles-row">
+            <label class="toggle-chip">
+              <input type="checkbox" id="qOffline" />
+              <span data-i18n="chkOffline">Bloquear salida a internet (Firewall)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="qSkipIntro" />
+              <span data-i18n="chkSkipIntro">Saltar intros (-skipToIIS)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="qUltrawide" />
+              <span data-i18n="chkUltrawide">Ultrawide (VI-Ultrawide)</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="qAutoBackup" />
+              <span data-i18n="chkAutoBackup">Backup automático al jugar</span>
+            </label>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- TAB 2: COMPLETE F10 SETTINGS -->
+      <section class="tab-panel" id="panel-f10">
+        <div class="card f10-toolbar-card">
+          <div class="f10-toolbar">
+            <div class="search-box">
+              <span class="search-icon">⌕</span>
+              <input type="text" id="f10Search" data-i18n-placeholder="searchF10Placeholder" placeholder="Buscar cualquier ajuste F10 (ej. shadows, dlss, vignette, water, fov...)" />
+            </div>
+            <label class="toggle-chip compact-chip">
+              <input type="checkbox" id="f10OnlyModified" />
+              <span data-i18n="onlyModified">Solo modificados</span>
+            </label>
+            <button class="ghost-btn small-btn" id="btnReloadIni" data-i18n="reloadIni">Recargar settings.ini</button>
+            <button class="danger-btn small-btn" id="btnResetAllF10" data-i18n="resetAllF10">Restaurar defaults</button>
+          </div>
+          <div class="cat-pills" id="f10CategoryPills"></div>
+          <p class="muted f10-sync-note" id="f10IniPathNote"></p>
+        </div>
+
+        <div class="f10-list" id="f10SettingsList"></div>
+      </section>
+
+      <!-- TAB 3: SAVE GAME MANAGER -->
+      <section class="tab-panel" id="panel-saves">
+        <div class="saves-overview-grid" id="savesOverviewGrid"></div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="saveActionsTitle">Acciones de partidas guardadas</h2>
+              <p class="muted" id="saveSelectedSubtitle"></p>
+            </div>
+            <button class="ghost-btn small-btn" id="btnOpenBackupsFolder" data-i18n="openBackupsFolder">Abrir carpeta de backups</button>
+          </div>
+
+          <div class="save-actions-row">
+            <input type="text" class="text-input" id="backupLabelInput" data-i18n-placeholder="backupLabelPlaceholder" placeholder="Etiqueta opcional del backup (ej. Antes de misión 5)" />
+            <label class="toggle-chip compact-chip">
+              <input type="checkbox" id="chkIncludeStorage" checked />
+              <span data-i18n="includeStorage">Incluir storage</span>
+            </label>
+            <label class="toggle-chip compact-chip">
+              <input type="checkbox" id="chkIncludeIni" checked />
+              <span data-i18n="includeIni">Incluir settings.ini</span>
+            </label>
+          </div>
+
+          <div class="save-buttons-bar">
+            <button class="primary-btn" id="btnCreateBackup" data-i18n="createBackup">Crear Backup</button>
+            <button class="secondary-btn" id="btnExportSaves" data-i18n="exportSaves">Exportar a ZIP</button>
+            <button class="secondary-btn" id="btnImportSaves" data-i18n="importSaves">Importar desde ZIP</button>
+            <div class="transfer-group">
+              <span class="muted" data-i18n="transferTo">Copiar a:</span>
+              <select id="transferTargetPort">
+                <option value="vodka">VODKA</option>
+                <option value="gimzzy">GIMZZY</option>
+                <option value="cnf">CNF / LarpCity</option>
+              </select>
+              <button class="secondary-btn small-btn" id="btnTransferSaves" data-i18n="transferNow">Transferir</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="backupHistoryTitle">Historial de Backups</h2>
+              <p class="muted" data-i18n="backupHistorySubtitle">Cada restauración o importación crea primero un backup de seguridad automático.</p>
+            </div>
+            <select id="backupFilterPort" class="compact-select">
+              <option value="all" data-i18n-opt="allPorts">Todos los ports</option>
+              <option value="vodka">VODKA</option>
+              <option value="gimzzy">GIMZZY</option>
+              <option value="cnf">CNF / LarpCity</option>
+            </select>
+          </div>
+          <div class="backups-list" id="backupsList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: UPDATES & PATHS -->
+      <section class="tab-panel" id="panel-updates">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="launcherUpdatesTitle">Actualizaciones de Vice Ports</h2>
+              <p class="muted" id="launcherVersionLine"></p>
+            </div>
+            <div class="row-actions">
+              <button class="secondary-btn small-btn" id="btnCheckLauncherNow" data-i18n="checkNow">Comprobar ahora</button>
+              <button class="ghost-btn small-btn" id="btnOpenRepo" data-i18n="openRepo">Ver en GitHub</button>
+            </div>
+          </div>
+          <div class="toggles-row">
+            <label class="toggle-chip">
+              <input type="checkbox" id="chkAutoCheckLauncher" />
+              <span data-i18n="autoCheckLauncher">Comprobar actualizaciones del launcher al iniciar</span>
+            </label>
+            <label class="toggle-chip">
+              <input type="checkbox" id="chkAutoCheckPorts" />
+              <span data-i18n="autoCheckPorts">Comprobar actualizaciones de ports instalados al iniciar</span>
+            </label>
+          </div>
+          <div class="launcher-status-box" id="launcherUpdateStatusBox"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 data-i18n="portsUpdatesTitle">Ports instalados y rutas</h2>
+              <p class="muted" data-i18n="portsUpdatesSubtitle">Las actualizaciones verifican SHA-256 y Windows Defender conservando partidas y caché.</p>
+            </div>
+            <button class="secondary-btn small-btn" id="btnCheckAllPortsNow" data-i18n="checkAllPorts">Comprobar todos los ports</button>
+          </div>
+
+          <div class="game-path-row">
+            <div class="path-info">
+              <span class="path-label" data-i18n="gameExeLabel">Juego (game_scarlett_master.exe)</span>
+              <span class="path-value" id="settingsGamePath">—</span>
+            </div>
+            <div class="row-actions">
+              <button class="secondary-btn small-btn" id="btnChooseGame" data-i18n="browseGame">Buscar juego</button>
+              <button class="ghost-btn small-btn" id="btnOpenGameDir" data-i18n="openFolder">Abrir carpeta</button>
+            </div>
+          </div>
+
+          <div class="port-paths-list" id="portPathsList"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- PINNED ACTION DOCK (ALWAYS VISIBLE) -->
+    <div class="action-dock">
+      <button class="play-cta" id="btnPlay">
+        <span class="play-triangle">▶</span>
+        <span id="btnPlayText" data-i18n="btnPlay">JUGAR CON VODKA</span>
+      </button>
+      <button class="secondary-btn" id="btnUpdateActivePort" data-i18n="btnUpdatePort">Actualizar port</button>
+      <button class="secondary-btn" id="btnQuickBackup" data-i18n="btnQuickBackup">Backup de partidas</button>
+      <button class="ghost-btn" id="btnOpenSavesQuick" data-i18n="btnOpenSaves">Abrir partidas</button>
+    </div>
+
+    <!-- BOTTOM STATUS & PROGRESS FOOTER -->
+    <footer class="status-bar">
+      <div class="progress-track hidden" id="progressTrack">
+        <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+      </div>
+      <div class="status-row">
+        <span class="status-dot" id="statusDot"></span>
+        <span class="status-text" id="statusText">—</span>
+        <span class="status-right" id="statusRight"></span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- MODAL FOR CUSTOM PRESET NAME -->
+  <div class="modal-backdrop hidden" id="presetModal">
+    <div class="modal-card">
+      <h3 data-i18n="saveCustomPresetTitle">Guardar preset personalizado</h3>
+      <p class="muted" data-i18n="saveCustomPresetDesc">Guardará tu consola, resolución, upscaler, frame gen y todos los ajustes F10 actuales.</p>
+      <input type="text" class="text-input" id="customPresetNameInput" placeholder="Mi preset RTX" />
+      <div class="modal-actions">
+        <button class="ghost-btn small-btn" id="btnCancelPresetModal" data-i18n="cancel">Cancelar</button>
+        <button class="primary-btn small-btn" id="btnConfirmPresetModal" data-i18n="save">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

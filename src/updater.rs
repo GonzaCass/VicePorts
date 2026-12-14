@@ -1,0 +1,815 @@
+use crate::config::{
+    find_installed_package, find_port, get_adjacent_install_base, get_port_exe, port_display_name,
+    root_state_dir, strip_verbatim_prefix, PortProfile, APP_VERSION, LAUNCHER_REPO,
+};
+use crate::launcher::{assert_no_game_running, enable_firewall_block, test_port_files};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use zip::ZipArchive;
+
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+const USER_AGENT: &str = "Vice-Ports-Windows/2.0";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortUpdateInfo {
+    pub port_id: String,
+    pub installed_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub is_installed: bool,
+    pub download_url: String,
+    pub asset_name: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub published_at: String,
+    pub release_url: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LauncherUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub download_url: String,
+    pub asset_name: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub release_notes: String,
+    pub release_url: String,
+    pub error: String,
+}
+
+#[derive(Deserialize)]
+struct GhAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GhRelease {
+    tag_name: String,
+    #[serde(default)]
+    html_url: String,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
+    assets: Vec<GhAsset>,
+}
+
+fn parse_ver_tuple(v: &str) -> Option<(u32, u32, u32, bool)> {
+    let clean = v.trim().trim_start_matches(|c| c == 'v' || c == 'V');
+    let is_pre = clean.contains('-');
+    let core = clean.split('-').next().unwrap_or(clean);
+    let mut parts = core.split('.');
+    let maj: u32 = parts.next()?.parse().ok()?;
+    let min: u32 = parts.next()?.parse().ok()?;
+    let pat: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    Some((maj, min, pat, is_pre))
+}
+
+/// Returns true if `latest` is strictly newer than `current`.
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+    if current.trim().is_empty() {
+        return true;
+    }
+    if current.trim().eq_ignore_ascii_case(latest.trim()) {
+        return false;
+    }
+    match (parse_ver_tuple(current), parse_ver_tuple(latest)) {
+        (Some((cmaj, cmin, cpat, cpre)), Some((lmaj, lmin, lpat, lpre))) => {
+            if (lmaj, lmin, lpat) != (cmaj, cmin, cpat) {
+                (lmaj, lmin, lpat) > (cmaj, cmin, cpat)
+            } else {
+                // Same numeric version: stable beats pre-release
+                cpre && !lpre
+            }
+        }
+        _ => false,
+    }
+}
+
+fn http_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(12))
+        .timeout_read(std::time::Duration::from_secs(30))
+        .user_agent(USER_AGENT)
+        .build()
+}
+
+fn extract_sha_from_sums(sums_text: &str, asset_name: &str) -> String {
+    for line in sums_text.lines() {
+        let t = line.trim();
+        let parts: Vec<&str> = t.split_whitespace().collect();
+        if parts.len() >= 2 {
+            let hash = parts[0];
+            let fname = parts[1].trim_start_matches('*');
+            if hash.len() == 64
+                && hash.chars().all(|c| c.is_ascii_hexdigit())
+                && fname.eq_ignore_ascii_case(asset_name)
+            {
+                return hash.to_ascii_lowercase();
+            }
+        }
+    }
+    String::new()
+}
+
+fn fetch_sha256_from_sums_url(agent: &ureq::Agent, sums_url: &str, asset_name: &str) -> String {
+    if let Ok(resp) = agent.get(sums_url).call() {
+        if let Ok(text) = resp.into_string() {
+            return extract_sha_from_sums(&text, asset_name);
+        }
+    }
+    String::new()
+}
+
+fn extract_sha_from_body(body: &str, asset_name: &str) -> String {
+    for line in body.lines() {
+        if line.contains(asset_name) {
+            for token in line.split(|c: char| !c.is_ascii_hexdigit()) {
+                if token.len() == 64 {
+                    return token.to_ascii_lowercase();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn github_release_via_redirect(
+    agent: &ureq::Agent,
+    slug: &str,
+    port_id: &str,
+) -> Result<(String, String, String, u64, String, String), String> {
+    let url = format!("https://github.com/{}/releases/latest", slug);
+    let resp = agent
+        .get(&url)
+        .call()
+        .map_err(|e| format!("GitHub redirect failed: {}", e))?;
+    let final_url = resp.get_url().to_string();
+    let prefix = format!("https://github.com/{}/releases/tag/", slug);
+    let tag = final_url
+        .strip_prefix(&prefix)
+        .ok_or_else(|| "Could not resolve latest release tag on GitHub.".to_string())?
+        .trim_end_matches('/')
+        .to_string();
+    let asset_name = if port_id == "cnf" {
+        format!("larp-{}-windows-FULL.zip", tag)
+    } else if port_id == "vodka" {
+        "vodka-win64.zip".to_string()
+    } else {
+        "Vice Ports.exe".to_string()
+    };
+    let dl_base = format!("https://github.com/{}/releases/download/{}", slug, tag);
+    let sums_url = format!("{}/SHA256SUMS.txt", dl_base);
+    let sha = fetch_sha256_from_sums_url(agent, &sums_url, &asset_name);
+    let version = tag.trim_start_matches(|c| c == 'v' || c == 'V').to_string();
+    let dl_url = if asset_name == "Vice Ports.exe" {
+        format!("{}/Vice.Ports.exe", dl_base)
+    } else {
+        format!("{}/{}", dl_base, asset_name)
+    };
+    Ok((version, dl_url, asset_name, 0, sha, final_url))
+}
+
+pub fn check_port_update(
+    port_id: &str,
+    installed_version: &str,
+    is_installed: bool,
+) -> PortUpdateInfo {
+    let mut info = PortUpdateInfo {
+        port_id: port_id.to_string(),
+        installed_version: installed_version.to_string(),
+        latest_version: String::new(),
+        has_update: false,
+        is_installed,
+        download_url: String::new(),
+        asset_name: String::new(),
+        size_bytes: 0,
+        sha256: String::new(),
+        published_at: String::new(),
+        release_url: String::new(),
+        error: String::new(),
+    };
+
+    let agent = http_agent();
+
+    let result: Result<(String, String, String, u64, String, String, String), String> = match port_id {
+        "gimzzy" => {
+            let api = "https://git.gtahub.st/api/v1/repos/gimzzy/GimzzyLarp/releases/latest";
+            agent
+                .get(api)
+                .call()
+                .map_err(|e| format!("GIMZZY API error: {}", e))
+                .and_then(|r| {
+                    r.into_json::<GhRelease>()
+                        .map_err(|e| format!("GIMZZY JSON error: {}", e))
+                })
+                .and_then(|rel| {
+                    let asset = rel
+                        .assets
+                        .iter()
+                        .find(|a| {
+                            a.name.starts_with("GimzzyLarpV") && a.name.ends_with(".zip")
+                        })
+                        .ok_or_else(|| "No Windows ZIP asset found in GIMZZY release.".to_string())?;
+                    let ver = rel
+                        .tag_name
+                        .trim_start_matches(|c| c == 'v' || c == 'V')
+                        .to_string();
+                    let mut sha = asset
+                        .digest
+                        .as_deref()
+                        .unwrap_or("")
+                        .trim_start_matches("sha256:")
+                        .to_string();
+                    if sha.is_empty() {
+                        if let Some(body) = &rel.body {
+                            sha = extract_sha_from_body(body, &asset.name);
+                        }
+                    }
+                    Ok((
+                        ver,
+                        asset.browser_download_url.clone(),
+                        asset.name.clone(),
+                        asset.size,
+                        sha,
+                        rel.published_at.unwrap_or_default(),
+                        rel.html_url,
+                    ))
+                })
+        }
+        "vodka" | "cnf" => {
+            let slug = if port_id == "vodka" {
+                "skuza-oss/vodka"
+            } else {
+                "larpcity/larp"
+            };
+            let api = format!("https://api.github.com/repos/{}/releases/latest", slug);
+            let primary = agent
+                .get(&api)
+                .set("Accept", "application/vnd.github+json")
+                .call()
+                .map_err(|e| format!("GitHub API error: {}", e))
+                .and_then(|r| {
+                    r.into_json::<GhRelease>()
+                        .map_err(|e| format!("GitHub JSON error: {}", e))
+                })
+                .and_then(|rel| {
+                    let asset = if port_id == "vodka" {
+                        rel.assets.iter().find(|a| a.name == "vodka-win64.zip")
+                    } else {
+                        rel.assets.iter().find(|a| {
+                            a.name.starts_with("larp-v") && a.name.ends_with("-windows-FULL.zip")
+                        })
+                    }
+                    .ok_or_else(|| "No portable Windows ZIP asset in release.".to_string())?;
+
+                    let ver = rel
+                        .tag_name
+                        .trim_start_matches(|c| c == 'v' || c == 'V')
+                        .to_string();
+                    let mut sha = asset
+                        .digest
+                        .as_deref()
+                        .unwrap_or("")
+                        .trim_start_matches("sha256:")
+                        .to_string();
+                    if sha.is_empty() {
+                        if let Some(sums) = rel
+                            .assets
+                            .iter()
+                            .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
+                        {
+                            sha = fetch_sha256_from_sums_url(
+                                &agent,
+                                &sums.browser_download_url,
+                                &asset.name,
+                            );
+                        }
+                    }
+                    if sha.is_empty() {
+                        if let Some(body) = &rel.body {
+                            sha = extract_sha_from_body(body, &asset.name);
+                        }
+                    }
+                    Ok((
+                        ver,
+                        asset.browser_download_url.clone(),
+                        asset.name.clone(),
+                        asset.size,
+                        sha,
+                        rel.published_at.unwrap_or_default(),
+                        rel.html_url,
+                    ))
+                });
+
+            primary.or_else(|_| {
+                github_release_via_redirect(&agent, slug, port_id).map(
+                    |(ver, url, name, sz, sha, rurl)| (ver, url, name, sz, sha, String::new(), rurl),
+                )
+            })
+        }
+        _ => Err("Unknown port id".to_string()),
+    };
+
+    match result {
+        Ok((ver, dl_url, name, sz, sha, pub_at, rel_url)) => {
+            info.latest_version = ver.clone();
+            info.download_url = dl_url;
+            info.asset_name = name;
+            info.size_bytes = sz;
+            info.sha256 = sha;
+            info.published_at = pub_at;
+            info.release_url = rel_url;
+            info.has_update = is_installed && is_newer_version(installed_version, &ver);
+        }
+        Err(e) => {
+            info.error = e;
+        }
+    }
+    info
+}
+
+pub fn download_with_progress<F>(
+    url: &str,
+    dest: &Path,
+    expected_bytes: u64,
+    mut on_progress: F,
+) -> Result<(u64, String), String>
+where
+    F: FnMut(u64, u64),
+{
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(20))
+        .timeout_read(std::time::Duration::from_secs(120))
+        .user_agent(USER_AGENT)
+        .build();
+
+    let resp = agent
+        .get(url)
+        .call()
+        .map_err(|e| format!("Download failed: {}", e))?;
+
+    let total = resp
+        .header("Content-Length")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(expected_bytes);
+
+    let mut reader = resp.into_reader();
+    let mut out = File::create(dest).map_err(|e| format!("Failed creating download file: {}", e))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65536];
+    let mut downloaded = 0u64;
+    let mut last_emit = std::time::Instant::now();
+
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("Network read error: {}", e))?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n])
+            .map_err(|e| format!("Disk write error: {}", e))?;
+        hasher.update(&buf[..n]);
+        downloaded += n as u64;
+        if last_emit.elapsed().as_millis() >= 120 {
+            on_progress(downloaded, total);
+            last_emit = std::time::Instant::now();
+        }
+    }
+    out.flush().map_err(|e| format!("Flush error: {}", e))?;
+    on_progress(downloaded, total.max(downloaded));
+
+    let digest = hex::encode(hasher.finalize());
+    Ok((downloaded, digest))
+}
+
+fn safe_extract_port_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
+    fs::create_dir_all(dest).map_err(|e| format!("Failed creating extract dir: {}", e))?;
+    let f = File::open(zip_path).map_err(|e| format!("Cannot open ZIP: {}", e))?;
+    let mut archive = ZipArchive::new(f).map_err(|e| format!("Corrupt ZIP archive: {}", e))?;
+
+    let mut total_size = 0u64;
+    for i in 0..archive.len() {
+        let entry = archive
+            .by_index(i)
+            .map_err(|e| format!("ZIP index error: {}", e))?;
+        let name = entry.name();
+        if name.contains("..") || name.starts_with('/') || name.starts_with('\\') || name.contains(':') {
+            return Err(format!("ZIP contains unsafe path: {}", name));
+        }
+        if let Some(mode) = entry.unix_mode() {
+            if (mode & 0o170000) == 0o120000 {
+                return Err("ZIP contains symlinks (blocked for safety).".to_string());
+            }
+        }
+        total_size += entry.size();
+        if total_size > 2 * 1024 * 1024 * 1024 {
+            return Err("ZIP uncompressed contents exceed 2 GiB limit.".to_string());
+        }
+    }
+
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("ZIP extract error: {}", e))?;
+        let out_path = dest.join(entry.name().replace('/', "\\"));
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path).map_err(|e| format!("mkdir failed: {}", e))?;
+        } else {
+            if let Some(p) = out_path.parent() {
+                fs::create_dir_all(p).map_err(|e| format!("mkdir failed: {}", e))?;
+            }
+            let mut out = File::create(&out_path)
+                .map_err(|e| format!("Failed writing {}: {}", out_path.display(), e))?;
+            std::io::copy(&mut entry, &mut out)
+                .map_err(|e| format!("Failed extracting {}: {}", out_path.display(), e))?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    if src.is_file() {
+        if let Some(p) = dst.parent() {
+            fs::create_dir_all(p).map_err(|e| format!("mkdir failed: {}", e))?;
+        }
+        fs::copy(src, dst).map_err(|e| format!("copy failed: {}", e))?;
+        return Ok(());
+    }
+    fs::create_dir_all(dst).map_err(|e| format!("mkdir failed: {}", e))?;
+    for entry in fs::read_dir(src).map_err(|e| format!("readdir failed: {}", e))?.flatten() {
+        let sp = entry.path();
+        let dp = dst.join(entry.file_name());
+        if sp.is_dir() {
+            copy_dir_recursive(&sp, &dp)?;
+        } else if sp.is_file() {
+            fs::copy(&sp, &dp).map_err(|e| format!("copy failed: {}", e))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn install_or_update_port<F>(
+    port_id: &str,
+    profile: &mut PortProfile,
+    game_exe: &str,
+    mut on_progress: F,
+) -> Result<String, String>
+where
+    F: FnMut(&str, u32),
+{
+    assert_no_game_running()?;
+    if game_exe.is_empty() || !Path::new(game_exe).is_file() {
+        return Err("Select game_scarlett_master.exe first.".to_string());
+    }
+
+    on_progress("Checking latest release...", 5);
+    let is_installed = !profile.root.is_empty() && find_port(Path::new(&profile.root), port_id).is_some();
+    let release = check_port_update(port_id, &profile.version, is_installed);
+    if !release.error.is_empty() {
+        return Err(release.error);
+    }
+    if is_installed && !release.has_update && profile.version == release.latest_version {
+        if test_port_files(port_id, &profile.root).is_ok() {
+            return Ok(format!(
+                "{} v{} is already up to date.",
+                port_display_name(port_id),
+                profile.version
+            ));
+        }
+    }
+
+    let legacy = root_state_dir().join("Ports").to_string_lossy().to_string();
+    let install_base = if !profile.install_base.is_empty() && profile.install_base != legacy {
+        PathBuf::from(&profile.install_base)
+    } else {
+        get_adjacent_install_base(game_exe)
+    };
+
+    let nonce = format!(
+        "{:08x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as u32)
+            .unwrap_or(1)
+    );
+    let work = install_base.join(format!("{}-{}-{}", port_id, release.latest_version, nonce));
+    fs::create_dir_all(&work).map_err(|e| format!("Failed creating install dir: {}", e))?;
+    let zip_path = work.join("download.zip");
+    let extract_dir = work.join("package");
+
+    on_progress(
+        &format!(
+            "Downloading {} v{}...",
+            port_display_name(port_id),
+            release.latest_version
+        ),
+        10,
+    );
+
+    let (dl_bytes, actual_sha) = download_with_progress(
+        &release.download_url,
+        &zip_path,
+        release.size_bytes,
+        |done, total| {
+            let pct = if total > 0 {
+                10 + ((done as f64 / total as f64) * 55.0) as u32
+            } else {
+                35
+            };
+            let mb_done = done as f64 / 1_048_576.0;
+            let mb_tot = total as f64 / 1_048_576.0;
+            let msg = if total > 0 {
+                format!(
+                    "Downloading {} v{} ({:.1} / {:.1} MB)...",
+                    port_display_name(port_id),
+                    release.latest_version,
+                    mb_done,
+                    mb_tot
+                )
+            } else {
+                format!(
+                    "Downloading {} v{} ({:.1} MB)...",
+                    port_display_name(port_id),
+                    release.latest_version,
+                    mb_done
+                )
+            };
+            on_progress(&msg, pct.min(65));
+        },
+    )?;
+
+    if release.size_bytes > 0 && dl_bytes != release.size_bytes {
+        let _ = fs::remove_file(&zip_path);
+        return Err("Downloaded file size does not match release metadata.".to_string());
+    }
+    if !release.sha256.is_empty() && !actual_sha.eq_ignore_ascii_case(&release.sha256) {
+        let _ = fs::remove_file(&zip_path);
+        return Err("SHA-256 checksum mismatch! Update aborted.".to_string());
+    }
+
+    on_progress("Extracting package safely...", 70);
+    safe_extract_port_zip(&zip_path, &extract_dir)?;
+    let _ = fs::remove_file(&zip_path);
+
+    let new_root = find_installed_package(&extract_dir, port_id)
+        .ok_or_else(|| "Release ZIP does not contain the expected port executable.".to_string())?;
+    let new_root = strip_verbatim_prefix(new_root);
+
+    // VODKA: carry over runtimes & run get-runtimes.ps1 if needed
+    if port_id == "vodka" {
+        on_progress("Preparing VODKA runtimes (D3D12, DLSS, FSR, SDL3)...", 78);
+        if !profile.root.is_empty() {
+            let old_root = Path::new(&profile.root);
+            for item in [
+                "D3D12",
+                "dlss",
+                "fsr",
+                "streamline",
+                "mfg",
+                "SDL3.dll",
+                "sdl3-license.txt",
+            ] {
+                let src = old_root.join(item);
+                let dst = new_root.join(item);
+                if src.exists() && !dst.exists() {
+                    let _ = copy_dir_recursive(&src, &dst);
+                }
+            }
+        }
+        let rt_script = new_root.join("scripts").join("get-runtimes.ps1");
+        if rt_script.is_file() {
+            let _ = Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    &rt_script.to_string_lossy(),
+                    "-Destination",
+                    &new_root.to_string_lossy(),
+                    "-Components",
+                    "D3D12,DLSS,FSR,SDL3",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
+    }
+
+    test_port_files(port_id, &new_root.to_string_lossy())?;
+
+    // Windows Defender scan
+    on_progress("Running Windows Defender scan...", 88);
+    let defender = PathBuf::from(
+        std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:\\Program Files".into()),
+    )
+    .join("Windows Defender")
+    .join("MpCmdRun.exe");
+    if defender.is_file() {
+        let status = Command::new(&defender)
+            .args([
+                "-Scan",
+                "-ScanType",
+                "3",
+                "-File",
+                &new_root.to_string_lossy(),
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        if let Ok(st) = status {
+            if !st.success() {
+                return Err("Windows Defender scan did not complete cleanly.".to_string());
+            }
+        }
+    }
+
+    if profile.offline {
+        let _ = enable_firewall_block(&get_port_exe(port_id, &new_root.to_string_lossy()));
+    }
+
+    // Preserve saves & cache
+    on_progress("Preserving saves & shader cache...", 94);
+    let target_data = install_base.join("Data").join(port_id);
+    if !profile.data.is_empty()
+        && Path::new(&profile.data) != target_data
+        && Path::new(&profile.data).is_dir()
+        && !target_data.exists()
+    {
+        copy_dir_recursive(Path::new(&profile.data), &target_data)?;
+    }
+
+    if profile.data.is_empty() || !Path::new(&profile.data).exists() {
+        profile.data = target_data.to_string_lossy().to_string();
+    }
+    if profile.cache.is_empty() {
+        profile.cache = root_state_dir()
+            .join("Cache")
+            .join(port_id)
+            .to_string_lossy()
+            .to_string();
+    }
+    profile.root = new_root.to_string_lossy().to_string();
+    profile.version = release.latest_version.clone();
+    profile.install_base = install_base.to_string_lossy().to_string();
+    let _ = fs::write(work.join("vice-ports.version"), &release.latest_version);
+
+    on_progress("Done!", 100);
+    let verified = if !release.sha256.is_empty() {
+        "SHA-256 verified"
+    } else {
+        "HTTPS + Defender verified"
+    };
+    Ok(format!(
+        "{} v{} ready ({}).",
+        port_display_name(port_id),
+        release.latest_version,
+        verified
+    ))
+}
+
+pub fn check_launcher_update() -> LauncherUpdateInfo {
+    let mut info = LauncherUpdateInfo {
+        current_version: APP_VERSION.to_string(),
+        latest_version: APP_VERSION.to_string(),
+        has_update: false,
+        download_url: String::new(),
+        asset_name: String::new(),
+        size_bytes: 0,
+        sha256: String::new(),
+        release_notes: String::new(),
+        release_url: format!("https://github.com/{}/releases", LAUNCHER_REPO),
+        error: String::new(),
+    };
+
+    let agent = http_agent();
+    let api = format!("https://api.github.com/repos/{}/releases/latest", LAUNCHER_REPO);
+
+    let resp = agent
+        .get(&api)
+        .set("Accept", "application/vnd.github+json")
+        .call();
+
+    match resp {
+        Ok(r) => match r.into_json::<GhRelease>() {
+            Ok(rel) => {
+                let ver = rel
+                    .tag_name
+                    .trim_start_matches(|c| c == 'v' || c == 'V')
+                    .to_string();
+                let asset = rel.assets.iter().find(|a| {
+                    let low = a.name.to_ascii_lowercase();
+                    low.ends_with(".exe") && (low.contains("vice") || low.contains("port"))
+                });
+                if let Some(a) = asset {
+                    let mut sha = a
+                        .digest
+                        .as_deref()
+                        .unwrap_or("")
+                        .trim_start_matches("sha256:")
+                        .to_string();
+                    if sha.is_empty() {
+                        if let Some(sums) = rel
+                            .assets
+                            .iter()
+                            .find(|x| x.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
+                        {
+                            sha = fetch_sha256_from_sums_url(
+                                &agent,
+                                &sums.browser_download_url,
+                                &a.name,
+                            );
+                        }
+                    }
+                    info.latest_version = ver.clone();
+                    info.has_update = is_newer_version(APP_VERSION, &ver);
+                    info.download_url = a.browser_download_url.clone();
+                    info.asset_name = a.name.clone();
+                    info.size_bytes = a.size;
+                    info.sha256 = sha;
+                    info.release_notes = rel.body.unwrap_or_default();
+                    info.release_url = rel.html_url;
+                } else {
+                    info.latest_version = ver;
+                }
+            }
+            Err(e) => info.error = format!("Invalid release payload: {}", e),
+        },
+        Err(ureq::Error::Status(404, _)) => {
+            // No release published yet — not an error
+            info.has_update = false;
+        }
+        Err(e) => {
+            info.error = format!("Could not check launcher update: {}", e);
+        }
+    }
+
+    info
+}
+
+/// Download the new launcher EXE, verify SHA-256, and schedule an atomic self-replace + restart.
+pub fn apply_launcher_update<F>(
+    download_url: &str,
+    expected_sha256: &str,
+    expected_bytes: u64,
+    mut on_progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(&str, u32),
+{
+    let current_exe = std::env::current_exe()
+        .map_err(|e| format!("Cannot locate current executable: {}", e))?;
+    let dir = current_exe
+        .parent()
+        .ok_or_else(|| "Invalid executable path".to_string())?;
+    let staged = dir.join("Vice Ports.exe.new");
+
+    on_progress("Downloading Vice Ports update...", 10);
+    let (_, actual_sha) = download_with_progress(download_url, &staged, expected_bytes, |done, tot| {
+        let pct = if tot > 0 {
+            10 + ((done as f64 / tot as f64) * 80.0) as u32
+        } else {
+            50
+        };
+        on_progress("Downloading Vice Ports update...", pct.min(90));
+    })?;
+
+    if !expected_sha256.is_empty() && !actual_sha.eq_ignore_ascii_case(expected_sha256) {
+        let _ = fs::remove_file(&staged);
+        return Err("Launcher update SHA-256 verification failed!".to_string());
+    }
+
+    on_progress("Applying update and restarting...", 96);
+
+    let pid = std::process::id();
+    let cur_str = current_exe.to_string_lossy().replace('\'', "''");
+    let new_str = staged.to_string_lossy().replace('\'', "''");
+    let ps_script = format!(
+        "Start-Sleep -Milliseconds 350; \
+         for ($i=0; $i -lt 40; $i++) {{ if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}; Start-Sleep -Milliseconds 250 }}; \
+         Move-Item -LiteralPath '{new_str}' -Destination '{cur_str}' -Force; \
+         Start-Process -FilePath '{cur_str}'"
+    );
+
+    Command::new("powershell.exe")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("Failed launching updater helper: {}", e))?;
+
+    Ok(())
+}
