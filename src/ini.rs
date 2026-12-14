@@ -205,8 +205,9 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
     let pref_upscaler = if is_nvidia { "dlss" } else { "fsr" };
     let pref_fg = if is_nvidia { "dlss" } else { "fsr" };
     let pref_fg_label = if is_nvidia { "DLSS 2x" } else { "FSR 2x" };
-    let pref_upsc_perf = if is_nvidia { "DLSS Performance" } else { "FSR Performance" };
     let pref_upsc_bal = if is_nvidia { "DLSS Balanced" } else { "FSR Balanced" };
+    let pref_upsc_qual = if is_nvidia { "DLSS Quality" } else { "FSR Quality" };
+    let pref_reflex = if is_nvidia { "on" } else { "off" };
 
     // 1. Original / Console Default
     presets.push(BuiltinPreset {
@@ -223,19 +224,19 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         ini: BTreeMap::new(),
     });
 
-    // 2. Performance / Low VRAM (6-8 GB)
+    // 2. Performance / Low VRAM (6-8 GB) — tuned to avoid shadow/GI flicker at 1080p/1440p
     let mut low = BTreeMap::new();
     for (k, v) in [
         ("upscaler", pref_upscaler),
-        ("upscaler_mode", "performance"),
+        ("upscaler_mode", "balanced"),
         ("frame_generator", pref_fg),
         ("frame_generation", "2x"),
-        ("reflex", if is_nvidia { "on" } else { "off" }),
+        ("reflex", pref_reflex),
         ("texture_detail", "1 level down"),
         ("motion_blur", "off"),
         ("depth_of_field", "off"),
         ("heat_haze", "off"),
-        ("draw_scale", "70%"),
+        ("draw_scale", "75%"),
         ("crowd_density", "65%"),
         ("traffic_density", "65%"),
         ("bvh_quality", "low"),
@@ -243,13 +244,13 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         ("rt_local_shadows", "low"),
         ("rt_lod_light_shadows", "off"),
         ("rt_dynamic_shadows", "off"),
-        ("directional_shadow_quality", "low"),
+        ("directional_shadow_quality", "medium"),
         ("local_shadow_quality", "low"),
-        ("shadow_soft_shadows", "low"),
+        ("shadow_soft_shadows", "default"),
         ("shadow_grass_shadows", "low"),
         ("shadow_long_shadows", "off"),
         ("shadow_particle_shadows", "off"),
-        ("global_illumination_quality", "low"),
+        ("global_illumination_quality", "medium"),
         ("reflection_quality", "low"),
         ("volumetrics_quality", "low"),
         ("volumetrics_lighting_quality", "low"),
@@ -267,12 +268,12 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         id: "performance_vram".into(),
         name_en: "Max Performance (8 GB VRAM)".into(),
         name_es: "Máximo Rendimiento (8 GB VRAM)".into(),
-        desc_en: format!("Series S + {} + {} FG + trimmed RT, shadows & VRAM.", pref_upsc_perf, pref_fg_label),
-        desc_es: format!("Series S + {} + FG {} + RT, sombras y VRAM reducidos.", pref_upsc_perf, pref_fg_label),
+        desc_en: format!("Series S + {} + {} FG + trimmed VRAM with stable flicker-free shadows.", pref_upsc_bal, pref_fg_label),
+        desc_es: format!("Series S + {} + FG {} + ahorro VRAM con sombras estables sin titileo.", pref_upsc_bal, pref_fg_label),
         badge: "FPS+".into(),
         console: "Series S".into(),
         fps: "60".into(),
-        upscaler: pref_upsc_perf.into(),
+        upscaler: pref_upsc_bal.into(),
         frames: pref_fg_label.into(),
         ini: low,
     });
@@ -285,7 +286,7 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         ("upscaler_sharpening", "0.3"),
         ("frame_generator", pref_fg),
         ("frame_generation", "2x"),
-        ("reflex", if is_nvidia { "on" } else { "off" }),
+        ("reflex", pref_reflex),
         ("texture_detail", "full"),
         ("motion_blur", "off"),
         ("vignette", "off"),
@@ -295,7 +296,7 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         ("rt_local_shadows", "medium"),
         ("directional_shadow_quality", "medium"),
         ("local_shadow_quality", "medium"),
-        ("shadow_soft_shadows", "medium"),
+        ("shadow_soft_shadows", "default"),
         ("global_illumination_quality", "medium"),
         ("reflection_quality", "medium"),
         ("volumetrics_quality", "medium"),
@@ -308,8 +309,8 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         id: "balanced".into(),
         name_en: "Balanced Sweet Spot".into(),
         name_es: "Equilibrado (Recomendado)".into(),
-        desc_en: format!("Series S + {} + {} FG + clean post-processing.", pref_upsc_bal, pref_fg_label),
-        desc_es: format!("Series S + {} + FG {} + post-proceso limpio.", pref_upsc_bal, pref_fg_label),
+        desc_en: format!("Series S + {} + {} FG + stable shadows & clean post-processing.", pref_upsc_bal, pref_fg_label),
+        desc_es: format!("Series S + {} + FG {} + sombras estables y post-proceso limpio.", pref_upsc_bal, pref_fg_label),
         badge: "SWEET SPOT".into(),
         console: "Series S".into(),
         fps: "60".into(),
@@ -321,22 +322,21 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
     // 4. High Quality (12 GB+ VRAM)
     let mut high = BTreeMap::new();
     for (k, v) in [
-        ("upscaler", "dlss"),
+        ("upscaler", pref_upscaler),
         ("upscaler_mode", "quality"),
         ("upscaler_sharpening", "0.2"),
-        ("frame_generator", "dlss"),
+        ("frame_generator", pref_fg),
         ("frame_generation", "2x"),
-        ("reflex", "on"),
+        ("reflex", pref_reflex),
         ("texture_detail", "full"),
         ("motion_blur", "off"),
         ("vignette", "off"),
         ("bvh_quality", "high"),
         ("rt_directional_shadows", "high"),
         ("rt_local_shadows", "high"),
-        ("rt_dynamic_shadows", "on"),
         ("directional_shadow_quality", "high"),
         ("local_shadow_quality", "high"),
-        ("shadow_soft_shadows", "high"),
+        ("shadow_soft_shadows", "default"),
         ("global_illumination_quality", "high"),
         ("lighting_quality", "high"),
         ("reflection_quality", "high"),
@@ -356,36 +356,34 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         id: "high_quality".into(),
         name_en: "High Fidelity (12 GB+ VRAM)".into(),
         name_es: "Alta Fidelidad (12 GB+ VRAM)".into(),
-        desc_en: "Series X + DLSS Quality + DLSS FG 2x + High shadows, GI & water.".into(),
-        desc_es: "Series X + DLSS Quality + DLSS FG 2x + Sombras, GI y agua en Alto.".into(),
+        desc_en: format!("Series X + {} + {} FG + High shadows, GI & water.", pref_upsc_qual, pref_fg_label),
+        desc_es: format!("Series X + {} + FG {} + Sombras, GI y agua en Alto.", pref_upsc_qual, pref_fg_label),
         badge: "HIGH".into(),
         console: "Series X".into(),
         fps: "60".into(),
-        upscaler: "DLSS Quality".into(),
-        frames: "DLSS 2x".into(),
+        upscaler: pref_upsc_qual.into(),
+        frames: pref_fg_label.into(),
         ini: high,
     });
 
-    // 5. Ultra Showcase (16 GB+ VRAM)
+    // 5. Ultra Showcase (16 GB+ VRAM) — avoids shadow-flicker triggers (RR & soft-shadow overrides left default)
     let mut ultra = BTreeMap::new();
     for (k, v) in [
-        ("upscaler", "dlss"),
+        ("upscaler", pref_upscaler),
         ("upscaler_mode", "quality"),
         ("upscaler_sharpening", "0.2"),
-        ("ray_reconstruction", "on"),
-        ("frame_generator", "dlss"),
+        ("ray_reconstruction", "off"),
+        ("frame_generator", pref_fg),
         ("frame_generation", "2x"),
-        ("reflex", "boost"),
+        ("reflex", if is_nvidia { "boost" } else { "off" }),
         ("texture_detail", "full"),
         ("motion_blur", "off"),
         ("bvh_quality", "ultra"),
         ("rt_directional_shadows", "ultra"),
         ("rt_local_shadows", "ultra"),
-        ("rt_lod_light_shadows", "on"),
-        ("rt_dynamic_shadows", "on"),
         ("directional_shadow_quality", "ultra"),
         ("local_shadow_quality", "ultra"),
-        ("shadow_soft_shadows", "ultra"),
+        ("shadow_soft_shadows", "default"),
         ("shadow_grass_shadows", "ultra"),
         ("shadow_long_shadows", "on"),
         ("shadow_particle_shadows", "on"),
@@ -426,23 +424,23 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         id: "ultra_showcase".into(),
         name_en: "Ultra Showcase (16 GB+ VRAM)".into(),
         name_es: "Ultra Showcase (16 GB+ VRAM)".into(),
-        desc_en: "Series X + DLSS Quality + Ray Reconstruction + Ultra everything.".into(),
-        desc_es: "Series X + DLSS Quality + Ray Reconstruction + Todo al máximo.".into(),
+        desc_en: format!("Series X + {} + {} FG + Ultra visuals with stable shadows.", pref_upsc_qual, pref_fg_label),
+        desc_es: format!("Series X + {} + FG {} + Todo en Ultra con sombras estables.", pref_upsc_qual, pref_fg_label),
         badge: "ULTRA".into(),
         console: "Series X".into(),
         fps: "60".into(),
-        upscaler: "DLSS Quality".into(),
-        frames: "DLSS 2x".into(),
+        upscaler: pref_upsc_qual.into(),
+        frames: pref_fg_label.into(),
         ini: ultra,
     });
 
     // 6. Crisp / Clean Picture (No screen blur/vignette/haze)
     let mut clean = BTreeMap::new();
     for (k, v) in [
-        ("upscaler", "dlss"),
+        ("upscaler", pref_upscaler),
         ("upscaler_mode", "quality"),
         ("upscaler_sharpening", "0.4"),
-        ("reflex", "boost"),
+        ("reflex", if is_nvidia { "boost" } else { "off" }),
         ("motion_blur", "off"),
         ("depth_of_field", "off"),
         ("vignette", "off"),
@@ -461,7 +459,7 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         badge: "CLEAN".into(),
         console: "Series S".into(),
         fps: "60".into(),
-        upscaler: "DLSS Quality".into(),
+        upscaler: pref_upsc_qual.into(),
         frames: "Apagado".into(),
         ini: clean,
     });
