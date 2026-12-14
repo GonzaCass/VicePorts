@@ -1,6 +1,7 @@
 use crate::config::{
-    find_installed_package, find_port, get_adjacent_install_base, get_port_exe, port_display_name,
-    root_state_dir, strip_verbatim_prefix, PortProfile, APP_VERSION, LAUNCHER_REPO,
+    detect_cpu_info, find_installed_package, find_port, get_adjacent_install_base, get_port_exe,
+    port_display_name, root_state_dir, strip_verbatim_prefix, PortProfile, APP_VERSION,
+    LAUNCHER_REPO,
 };
 use crate::launcher::{assert_no_game_running, enable_firewall_block, test_port_files};
 use serde::{Deserialize, Serialize};
@@ -68,18 +69,19 @@ struct GhRelease {
     assets: Vec<GhAsset>,
 }
 
-fn parse_ver_tuple(v: &str) -> Option<(u32, u32, u32, bool)> {
+fn parse_ver_parts(v: &str) -> Option<(Vec<u32>, bool)> {
     let clean = v.trim().trim_start_matches(|c| c == 'v' || c == 'V');
     let is_pre = clean.contains('-');
     let core = clean.split('-').next().unwrap_or(clean);
-    let mut parts = core.split('.');
-    let maj: u32 = parts.next()?.parse().ok()?;
-    let min: u32 = parts.next()?.parse().ok()?;
-    let pat: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-    Some((maj, min, pat, is_pre))
+    let parts: Option<Vec<u32>> = core.split('.').map(|p| p.parse::<u32>().ok()).collect();
+    let vec = parts?;
+    if vec.len() < 2 {
+        return None;
+    }
+    Some((vec, is_pre))
 }
 
-/// Returns true if `latest` is strictly newer than `current`.
+/// Returns true if `latest` is strictly newer than `current` (supports 2, 3, or 4-part versions like 2026.12.13.02).
 pub fn is_newer_version(current: &str, latest: &str) -> bool {
     if current.trim().is_empty() {
         return true;
@@ -87,14 +89,17 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
     if current.trim().eq_ignore_ascii_case(latest.trim()) {
         return false;
     }
-    match (parse_ver_tuple(current), parse_ver_tuple(latest)) {
-        (Some((cmaj, cmin, cpat, cpre)), Some((lmaj, lmin, lpat, lpre))) => {
-            if (lmaj, lmin, lpat) != (cmaj, cmin, cpat) {
-                (lmaj, lmin, lpat) > (cmaj, cmin, cpat)
-            } else {
-                // Same numeric version: stable beats pre-release
-                cpre && !lpre
+    match (parse_ver_parts(current), parse_ver_parts(latest)) {
+        (Some((cparts, cpre)), Some((lparts, lpre))) => {
+            let max_len = cparts.len().max(lparts.len());
+            for i in 0..max_len {
+                let cv = *cparts.get(i).unwrap_or(&0);
+                let lv = *lparts.get(i).unwrap_or(&0);
+                if lv != cv {
+                    return lv > cv;
+                }
             }
+            cpre && !lpre
         }
         _ => false,
     }
@@ -169,6 +174,11 @@ fn github_release_via_redirect(
         format!("larp-{}-windows-FULL.zip", tag)
     } else if port_id == "vodka" {
         "vodka-win64.zip".to_string()
+    } else if port_id == "darner" {
+        "darner.exe".to_string()
+    } else if port_id == "dagorhir" {
+        let variant = detect_cpu_info().dagorhir_variant;
+        format!("Dagorhir-{}-{}.zip", tag, variant)
     } else {
         "VicePorts.exe".to_string()
     };
@@ -247,11 +257,17 @@ pub fn check_port_update(
                     ))
                 })
         }
-        "vodka" | "cnf" => {
-            let slug = if port_id == "vodka" {
-                "skuza-oss/vodka"
+        "vodka" | "darner" | "dagorhir" | "cnf" => {
+            let slug = match port_id {
+                "vodka" => "skuza-oss/vodka",
+                "darner" => "tyr0nsur/Darner",
+                "dagorhir" => "dagorhir-larpiest/dagorhir",
+                _ => "larpcity/larp",
+            };
+            let dagorhir_variant = if port_id == "dagorhir" {
+                detect_cpu_info().dagorhir_variant
             } else {
-                "larpcity/larp"
+                String::new()
             };
             let api = format!("https://api.github.com/repos/{}/releases/latest", slug);
             let primary = agent
@@ -264,14 +280,38 @@ pub fn check_port_update(
                         .map_err(|e| format!("GitHub JSON error: {}", e))
                 })
                 .and_then(|rel| {
-                    let asset = if port_id == "vodka" {
-                        rel.assets.iter().find(|a| a.name == "vodka-win64.zip")
-                    } else {
-                        rel.assets.iter().find(|a| {
+                    let asset = match port_id {
+                        "vodka" => rel.assets.iter().find(|a| a.name == "vodka-win64.zip"),
+                        "darner" => rel
+                            .assets
+                            .iter()
+                            .find(|a| a.name.eq_ignore_ascii_case("darner.exe"))
+                            .or_else(|| {
+                                rel.assets.iter().find(|a| {
+                                    let low = a.name.to_ascii_lowercase();
+                                    low.contains("darner") && low.ends_with(".zip") && !low.contains("source")
+                                })
+                            }),
+                        "dagorhir" => {
+                            let target_suffix = format!("-{}.zip", dagorhir_variant).to_ascii_lowercase();
+                            rel.assets
+                                .iter()
+                                .find(|a| {
+                                    let low = a.name.to_ascii_lowercase();
+                                    low.starts_with("dagorhir-") && low.ends_with(&target_suffix)
+                                })
+                                .or_else(|| {
+                                    rel.assets.iter().find(|a| {
+                                        let low = a.name.to_ascii_lowercase();
+                                        low.starts_with("dagorhir-") && low.ends_with("-universal.zip")
+                                    })
+                                })
+                        }
+                        _ => rel.assets.iter().find(|a| {
                             a.name.starts_with("larp-v") && a.name.ends_with("-windows-FULL.zip")
-                        })
+                        }),
                     }
-                    .ok_or_else(|| "No portable Windows ZIP asset in release.".to_string())?;
+                    .ok_or_else(|| "No portable Windows package found in release.".to_string())?;
 
                     let ver = rel
                         .tag_name
@@ -506,8 +546,14 @@ where
     );
     let work = install_base.join(format!("{}-{}-{}", port_id, release.latest_version, nonce));
     fs::create_dir_all(&work).map_err(|e| format!("Failed creating install dir: {}", e))?;
-    let zip_path = work.join("download.zip");
+    let is_exe_asset = release.asset_name.to_ascii_lowercase().ends_with(".exe");
     let extract_dir = work.join("package");
+    let dl_path = if is_exe_asset {
+        fs::create_dir_all(&extract_dir).map_err(|e| format!("Failed creating package dir: {}", e))?;
+        extract_dir.join(&release.asset_name)
+    } else {
+        work.join("download.zip")
+    };
 
     on_progress(
         &format!(
@@ -520,7 +566,7 @@ where
 
     let (dl_bytes, actual_sha) = download_with_progress(
         &release.download_url,
-        &zip_path,
+        &dl_path,
         release.size_bytes,
         |done, total| {
             let pct = if total > 0 {
@@ -551,21 +597,35 @@ where
     )?;
 
     if release.size_bytes > 0 && dl_bytes != release.size_bytes {
-        let _ = fs::remove_file(&zip_path);
+        let _ = fs::remove_file(&dl_path);
         return Err("Downloaded file size does not match release metadata.".to_string());
     }
     if !release.sha256.is_empty() && !actual_sha.eq_ignore_ascii_case(&release.sha256) {
-        let _ = fs::remove_file(&zip_path);
+        let _ = fs::remove_file(&dl_path);
         return Err("SHA-256 checksum mismatch! Update aborted.".to_string());
     }
 
-    on_progress("Extracting package safely...", 70);
-    safe_extract_port_zip(&zip_path, &extract_dir)?;
-    let _ = fs::remove_file(&zip_path);
+    if !is_exe_asset {
+        on_progress("Extracting package safely...", 70);
+        safe_extract_port_zip(&dl_path, &extract_dir)?;
+        let _ = fs::remove_file(&dl_path);
+    }
 
     let new_root = find_installed_package(&extract_dir, port_id)
-        .ok_or_else(|| "Release ZIP does not contain the expected port executable.".to_string())?;
+        .ok_or_else(|| "Release package does not contain the expected port executable.".to_string())?;
     let new_root = strip_verbatim_prefix(new_root);
+
+    // Carry over optional runtimes for VODKA / Darner
+    if port_id == "darner" && !profile.root.is_empty() {
+        let old_root = Path::new(&profile.root);
+        for item in ["D3D12", "dlss", "fsr", "streamline", "mfg", "dlss5-compat", "shader-replace", "SDL3.dll"] {
+            let src = old_root.join(item);
+            let dst = new_root.join(item);
+            if src.exists() && !dst.exists() {
+                let _ = copy_dir_recursive(&src, &dst);
+            }
+        }
+    }
 
     // VODKA: carry over runtimes & run get-runtimes.ps1 if needed
     if port_id == "vodka" {
@@ -749,8 +809,22 @@ pub fn check_launcher_update() -> LauncherUpdateInfo {
             // No release published yet — not an error
             info.has_update = false;
         }
-        Err(e) => {
-            info.error = format!("Could not check launcher update: {}", e);
+        Err(_) => {
+            // Fallback to HTML redirect (avoids GitHub 403/429 unauthenticated API rate limit)
+            match github_release_via_redirect(&agent, LAUNCHER_REPO, "launcher") {
+                Ok((ver, dl_url, asset_name, sz, sha, rel_url)) => {
+                    info.latest_version = ver.clone();
+                    info.has_update = is_newer_version(APP_VERSION, &ver);
+                    info.download_url = dl_url;
+                    info.asset_name = asset_name;
+                    info.size_bytes = sz;
+                    info.sha256 = sha;
+                    info.release_url = rel_url;
+                }
+                Err(e) => {
+                    info.error = format!("Could not check launcher update: {}", e);
+                }
+            }
         }
     }
 

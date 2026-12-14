@@ -18,7 +18,7 @@
           <div class="brand-text">
             <div class="brand-row">
               <h1>VICE PORTS</h1>
-              <span class="version-pill" id="appVersionBadge">v2.0.0</span>
+              <span class="version-pill" id="appVersionBadge">v2.1.0</span>
               <span class="launcher-update-pill hidden" id="launcherUpdatePill"></span>
             </div>
             <p class="game-path-line" id="heroGamePath">—</p>
@@ -44,11 +44,39 @@
         <div class="port-meta">
           <div class="port-head">
             <span class="port-name">VODKA</span>
-            <span class="port-tag vodka-tag" data-i18n="recommended">Recomendado</span>
+            <span class="port-tag vodka-tag">#1</span>
           </div>
           <div class="port-ver-row">
             <span class="port-ver" id="ver-vodka">—</span>
             <span class="port-upd-badge hidden" id="upd-vodka"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="port-card" data-port="darner" tabindex="0">
+        <img class="port-badge" src="/assets/badge_darner.jpg" alt="DARNER" />
+        <div class="port-meta">
+          <div class="port-head">
+            <span class="port-name">DARNER</span>
+            <span class="port-tag darner-tag">DLSS 5</span>
+          </div>
+          <div class="port-ver-row">
+            <span class="port-ver" id="ver-darner">—</span>
+            <span class="port-upd-badge hidden" id="upd-darner"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="port-card" data-port="dagorhir" tabindex="0">
+        <img class="port-badge" src="/assets/badge_dagorhir.jpg" alt="DAGORHIR" />
+        <div class="port-meta">
+          <div class="port-head">
+            <span class="port-name">DAGORHIR</span>
+            <span class="port-tag dagorhir-tag" id="dagorhirCpuTag">0.1%</span>
+          </div>
+          <div class="port-ver-row">
+            <span class="port-ver" id="ver-dagorhir">—</span>
+            <span class="port-upd-badge hidden" id="upd-dagorhir"></span>
           </div>
         </div>
       </div>
@@ -70,7 +98,7 @@
         <img class="port-badge" src="/assets/badge_cnf.jpg" alt="CNF" />
         <div class="port-meta">
           <div class="port-head">
-            <span class="port-name">CNF / LarpCity</span>
+            <span class="port-name">CNF / Larp</span>
           </div>
           <div class="port-ver-row">
             <span class="port-ver" id="ver-cnf">—</span>
@@ -327,6 +355,8 @@
               <span class="muted" data-i18n="transferTo">Copiar a:</span>
               <select id="transferTargetPort">
                 <option value="vodka">VODKA</option>
+                <option value="darner">DARNER</option>
+                <option value="dagorhir">DAGORHIR</option>
                 <option value="gimzzy">GIMZZY</option>
                 <option value="cnf">CNF / LarpCity</option>
               </select>
@@ -344,6 +374,8 @@
             <select id="backupFilterPort" class="compact-select">
               <option value="all" data-i18n-opt="allPorts">Todos los ports</option>
               <option value="vodka">VODKA</option>
+              <option value="darner">DARNER</option>
+              <option value="dagorhir">DAGORHIR</option>
               <option value="gimzzy">GIMZZY</option>
               <option value="cnf">CNF / LarpCity</option>
             </select>

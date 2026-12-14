@@ -1,4 +1,4 @@
-use crate::config::{port_display_name, save_backups_root};
+use crate::config::{port_display_name, save_backups_root, PORT_ORDER};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -355,7 +355,7 @@ fn list_backups_for_dir(dir: &Path) -> Vec<BackupEntry> {
 pub fn list_all_backups() -> Vec<BackupEntry> {
     let root = save_backups_root();
     let mut all = Vec::new();
-    for port in ["vodka", "gimzzy", "cnf"] {
+    for port in PORT_ORDER {
         all.extend(list_backups_for_dir(&root.join(port)));
     }
     all.sort_by(|a, b| b.created_at.cmp(&a.created_at));

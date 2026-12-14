@@ -2,8 +2,14 @@
 // VICE PORTS v2.0.0 — Frontend Controller (EN / ES Bilingual)
 // ============================================================
 
-const PORT_ORDER = ["vodka", "gimzzy", "cnf"];
-const PORT_NAMES = { vodka: "VODKA", gimzzy: "GIMZZY", cnf: "CNF / LarpCity" };
+const PORT_ORDER = ["vodka", "darner", "dagorhir", "gimzzy", "cnf"];
+const PORT_NAMES = {
+  vodka: "VODKA",
+  darner: "DARNER",
+  dagorhir: "DAGORHIR",
+  gimzzy: "GIMZZY",
+  cnf: "CNF / LarpCity",
+};
 
 // ---------- IPC Bridge ----------
 let ipcSeq = 1;
@@ -105,7 +111,7 @@ const I18N = {
     restore: "Restaurar",
     delete: "Eliminar",
     noBackupsYet: "Todavía no hay backups guardados. Crea el primero arriba.",
-    noSavesFound: "Sin partidas guardadas",
+    noSavesFound: "Sin partidas",
     filesLabel: "archivos",
     autoBadge: "AUTO",
     manualBadge: "MANUAL",
@@ -219,7 +225,7 @@ const I18N = {
     restore: "Restore",
     delete: "Delete",
     noBackupsYet: "No backups saved yet. Create your first snapshot above.",
-    noSavesFound: "No save files",
+    noSavesFound: "No saves",
     filesLabel: "files",
     autoBadge: "AUTO",
     manualBadge: "MANUAL",
@@ -267,40 +273,43 @@ const FOV_VALS = ["default", "70", "75", "80", "85", "90", "95", "100", "105", "
 const GAMMA_VALS = ["default", ...Array.from({ length: 31 }, (_, i) => String(i))];
 const EXP_VALS = ["default", "-2.0", "-1.5", "-1.0", "-0.75", "-0.5", "-0.25", "0.0", "+0.25", "+0.5", "+0.75", "+1.0", "+1.5", "+2.0"];
 
+const ALL_PORTS = ["vodka", "darner", "dagorhir", "gimzzy", "cnf"];
 const F10_CATALOG = [
   // --- DISPLAY & UPSCALING ---
-  { key: "frame_rate", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","20","30","40","60"], en: "Frame-rate cap", es: "Límite de FPS", den: "Target FPS and game clock step.", des: "FPS objetivo y paso del reloj del juego." },
-  { key: "upscaler", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","off","dlss","fsr","xess","dittosr"], en: "Upscaler", es: "Escalador (Upscaler)", den: "DLSS, FSR, XeSS, DittoSR or title TAAU (off).", des: "DLSS, FSR, XeSS, DittoSR o TAAU original (off)." },
-  { key: "upscaler_mode", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","native","ultra quality","quality","balanced","performance","ultra performance"], en: "Upscaler mode", es: "Modo de escalado", den: "Internal render scale (Native = DLAA).", des: "Resolución interna (Native = DLAA)." },
-  { key: "upscaler_sharpening", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","off","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1"], en: "Upscaler sharpening", es: "Nitidez de escalado", den: "Post-upscale sharpening strength (RCAS/NIS).", des: "Fuerza de nitidez tras escalar (RCAS/NIS)." },
-  { key: "upscaler_sharpener", cat: "display", live: true, ports: ["vodka"], values: ["default","rcas","cas"], en: "DLSS sharpener filter", es: "Filtro de nitidez DLSS", den: "AMD RCAS (anti-ringing) or AMD CAS micro-contrast.", des: "AMD RCAS (suave) o AMD CAS (micro-contraste)." },
-  { key: "ray_reconstruction", cat: "display", live: false, ports: ["vodka","gimzzy"], values: ONOFF, en: "DLSS Ray Reconstruction", es: "DLSS Ray Reconstruction", den: "AI denoiser for RT reflections & shadows (needs nvngx_dlssd.dll).", des: "Denoising IA para reflejos y sombras RT (requiere nvngx_dlssd.dll)." },
-  { key: "frame_generation", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","off","2x","3x","4x","5x","6x"], en: "Frame generation", es: "Generación de cuadros", den: "Generated frames multiplier (2x–6x depending on generator).", des: "Multiplicador de cuadros generados (2x–6x según generador)." },
-  { key: "frame_generator", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","dlss","fsr","xess","mvfg","ditto"], en: "Frame generator", es: "Motor Frame Gen", den: "NVIDIA DLSS (Streamline), AMD FSR, Intel XeSS, MVFG or Ditto.", des: "NVIDIA DLSS (Streamline), AMD FSR, Intel XeSS, MVFG o Ditto." },
-  { key: "reflex", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","off","on","boost"], en: "NVIDIA Reflex", es: "NVIDIA Reflex", den: "Lowers input latency; Boost locks max GPU clock.", des: "Reduce latencia de entrada; Boost mantiene reloj máximo." },
-  { key: "frame_warp", cat: "display", live: false, ports: ["vodka"], values: ONOFF, en: "Reflex 2 Frame Warp", es: "Reflex 2 Frame Warp", den: "Experimental NVIDIA Reflex 2 late-warp (needs nvngx_latewarp.dll).", des: "NVIDIA Reflex 2 experimental (requiere nvngx_latewarp.dll)." },
-  { key: "hdr", cat: "display", live: false, ports: ["vodka","gimzzy","cnf"], values: ONOFF, en: "HDR10 Output", es: "Salida HDR10", den: "BT.2020 PQ output (requires Windows HDR enabled).", des: "Salida BT.2020 PQ (requiere HDR activo en Windows)." },
-  { key: "sync_interval", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","1","2","3","4"], en: "V-Sync interval", es: "Intervalo V-Sync", den: "Display refresh divisor when frame cap is 0.", des: "Divisor de refresco cuando el límite FPS es 0." },
-  { key: "scaling_mode", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","1/1","1/2","2/3","3/4","4/5","5/6","7/8","9/10","11/12","14/15","29/30"], en: "Title render scale", es: "Escala nativa del juego", den: "Game's internal scale when DLSS/FSR is off.", des: "Escala interna del juego cuando DLSS/FSR está apagado." },
-  { key: "taa", cat: "display", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","0","1","2"], en: "Temporal Anti-Aliasing", es: "Anti-Aliasing Temporal (TAA)", den: "Title's built-in TAA2 pass (leave default under DLSS/FSR).", des: "TAA2 propio del juego (dejar en default con DLSS/FSR)." },
+  { key: "frame_rate", cat: "display", live: true, ports: ALL_PORTS, values: ["default","20","30","40","60"], en: "Frame-rate cap", es: "Límite de FPS", den: "Target FPS and game clock step.", des: "FPS objetivo y paso del reloj del juego." },
+  { key: "upscaler", cat: "display", live: true, ports: ALL_PORTS, values: ["default","off","dlss","fsr","xess","dittosr"], en: "Upscaler", es: "Escalador (Upscaler)", den: "DLSS, FSR, XeSS, DittoSR or title TAAU (off).", des: "DLSS, FSR, XeSS, DittoSR o TAAU original (off)." },
+  { key: "upscaler_mode", cat: "display", live: true, ports: ALL_PORTS, values: ["default","native","ultra quality","quality","balanced","performance","ultra performance"], en: "Upscaler mode", es: "Modo de escalado", den: "Internal render scale (Native = DLAA).", des: "Resolución interna (Native = DLAA)." },
+  { key: "upscaler_sharpening", cat: "display", live: true, ports: ALL_PORTS, values: ["default","off","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1"], en: "Upscaler sharpening", es: "Nitidez de escalado", den: "Post-upscale sharpening strength (RCAS/NIS).", des: "Fuerza de nitidez tras escalar (RCAS/NIS)." },
+  { key: "upscaler_sharpener", cat: "display", live: true, ports: ["vodka","dagorhir"], values: ["default","rcas","cas"], en: "DLSS sharpener filter", es: "Filtro de nitidez DLSS", den: "AMD RCAS (anti-ringing) or AMD CAS micro-contrast.", des: "AMD RCAS (suave) o AMD CAS (micro-contraste)." },
+  { key: "ray_reconstruction", cat: "display", live: false, ports: ["vodka","darner","dagorhir","gimzzy"], values: ONOFF, en: "DLSS Ray Reconstruction", es: "DLSS Ray Reconstruction", den: "AI denoiser for RT reflections & shadows (needs nvngx_dlssd.dll).", des: "Denoising IA para reflejos y sombras RT (requiere nvngx_dlssd.dll)." },
+  { key: "dlss5", cat: "display", live: true, ports: ["darner"], values: ONOFF, en: "NVIDIA DLSS 5 (Experimental)", es: "NVIDIA DLSS 5 (Experimental)", den: "Neural rendering in Darner (F1 > DLSS 5; off by default; requires DLSS upscaler).", des: "Renderizado neuronal en Darner (F1 > DLSS 5; desactivado por defecto; requiere DLSS)." },
+  { key: "frame_generation", cat: "display", live: true, ports: ALL_PORTS, values: ["default","off","2x","3x","4x","5x","6x"], en: "Frame generation", es: "Generación de cuadros", den: "Generated frames multiplier (2x–6x depending on generator).", des: "Multiplicador de cuadros generados (2x–6x según generador)." },
+  { key: "frame_generator", cat: "display", live: true, ports: ALL_PORTS, values: ["default","dlss","fsr","xess","mvfg","ditto"], en: "Frame generator", es: "Motor Frame Gen", den: "NVIDIA DLSS (Streamline), AMD FSR, Intel XeSS, MVFG or Ditto.", des: "NVIDIA DLSS (Streamline), AMD FSR, Intel XeSS, MVFG o Ditto." },
+  { key: "reflex", cat: "display", live: true, ports: ALL_PORTS, values: ["default","off","on","boost"], en: "NVIDIA Reflex", es: "NVIDIA Reflex", den: "Lowers input latency; Boost locks max GPU clock.", des: "Reduce latencia de entrada; Boost mantiene reloj máximo." },
+  { key: "frame_warp", cat: "display", live: false, ports: ["vodka","dagorhir"], values: ONOFF, en: "Reflex 2 Frame Warp", es: "Reflex 2 Frame Warp", den: "Experimental NVIDIA Reflex 2 late-warp (needs nvngx_latewarp.dll).", des: "NVIDIA Reflex 2 experimental (requiere nvngx_latewarp.dll)." },
+  { key: "hdr", cat: "display", live: false, ports: ALL_PORTS, values: ONOFF, en: "HDR10 Output", es: "Salida HDR10", den: "BT.2020 PQ output (requires Windows HDR enabled).", des: "Salida BT.2020 PQ (requiere HDR activo en Windows)." },
+  { key: "sync_interval", cat: "display", live: true, ports: ALL_PORTS, values: ["default","1","2","3","4"], en: "V-Sync interval", es: "Intervalo V-Sync", den: "Display refresh divisor when frame cap is 0.", des: "Divisor de refresco cuando el límite FPS es 0." },
+  { key: "scaling_mode", cat: "display", live: true, ports: ALL_PORTS, values: ["default","1/1","1/2","2/3","3/4","4/5","5/6","7/8","9/10","11/12","14/15","29/30"], en: "Title render scale", es: "Escala nativa del juego", den: "Game's internal scale when DLSS/FSR is off.", des: "Escala interna del juego cuando DLSS/FSR está apagado." },
+  { key: "taa", cat: "display", live: true, ports: ALL_PORTS, values: ["default","0","1","2"], en: "Temporal Anti-Aliasing", es: "Anti-Aliasing Temporal (TAA)", den: "Title's built-in TAA2 pass (leave default under DLSS/FSR).", des: "TAA2 propio del juego (dejar en default con DLSS/FSR)." },
 
   // --- CAMERA, HUD & POST-FX ---
-  { key: "first_person", cat: "postfx", live: true, ports: ["vodka","gimzzy","cnf"], values: ONOFF, en: "First-person view (F7)", es: "Vista en primera persona (F7)", den: "Character's eye camera on foot & driving (1.0.2.1).", des: "Cámara en primera persona a pie y conduciendo (1.0.2.1)." },
-  { key: "first_person_fov", cat: "postfx", live: true, ports: ["vodka"], values: FOV_VALS, en: "First-person FOV", es: "FOV en primera persona", den: "Horizontal 16:9 field of view angle (70°–120°).", des: "Campo de visión horizontal en 16:9 (70°–120°)." },
-  { key: "motion_blur", cat: "postfx", live: true, ports: ["vodka","gimzzy","cnf"], values: ONOFF, en: "Motion blur", es: "Desenfoque de movimiento", den: "Camera and object motion blur.", des: "Desenfoque de movimiento de cámara y objetos." },
-  { key: "motion_blur_limit", cat: "postfx", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","4","8","12","16","24","32"], en: "Motion blur limit", es: "Límite de Motion Blur", den: "Maximum blur length (title default 16).", des: "Longitud máxima de desenfoque (default 16)." },
-  { key: "motion_blur_scale", cat: "postfx", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","0.25","0.5","0.75","1","1.5","2"], en: "Motion blur strength", es: "Intensidad de Motion Blur", den: "Multiplier on blur length (default 1).", des: "Factor multiplicador de intensidad (default 1)." },
-  { key: "depth_of_field", cat: "postfx", live: false, ports: ["vodka","gimzzy"], values: ONOFF, en: "Depth of field", es: "Profundidad de campo (DoF)", den: "Off keeps background & cutscenes sharp.", des: "Apagado mantiene todo enfocado sin desenfoque de fondo." },
-  { key: "vignette", cat: "postfx", live: false, ports: ["vodka","gimzzy","cnf"], values: ONOFF, en: "Screen vignette", es: "Viñeta de pantalla", den: "Off removes darkened screen corners.", des: "Apagado quita el oscurecimiento de las esquinas." },
-  { key: "aim_vignette", cat: "postfx", live: false, ports: ["vodka","gimzzy"], values: ONOFF, en: "Aim & speed vignette", es: "Viñeta al apuntar/acelerar", den: "Off removes dark vignette while aiming or driving fast.", des: "Apagado quita el oscurecimiento al apuntar o ir rápido." },
-  { key: "dark_edges", cat: "postfx", live: false, ports: ["vodka","gimzzy"], values: ONOFF, en: "Dark screen edges", es: "Bordes oscuros", den: "Off removes top/bottom/side dark gradients.", des: "Apagado quita los degradados oscuros en bordes." },
-  { key: "heat_haze", cat: "postfx", live: false, ports: ["vodka","gimzzy"], values: ONOFF, en: "Heat haze", es: "Distorsión por calor (Calima)", den: "Off removes shimmering heat distortion while keeping sky intact.", des: "Apagado quita la distorsión térmica manteniendo la atmósfera." },
-  { key: "gamma", cat: "postfx", live: true, ports: ["vodka","gimzzy","cnf"], values: GAMMA_VALS, en: "Gamma", es: "Gamma", den: "Picture gamma (15 = default 2.4).", des: "Gamma de imagen (15 = 2.4 por defecto)." },
-  { key: "exposure", cat: "postfx", live: true, ports: ["vodka","gimzzy","cnf"], values: EXP_VALS, en: "Exposure (EV)", es: "Exposición (EV)", den: "Live brightness offset from -2.0 to +2.0 EV.", des: "Compensación de brillo en vivo de -2.0 a +2.0 EV." },
-  { key: "panel_scale", cat: "postfx", live: true, ports: ["vodka","cnf"], values: ["default","75%","100%","125%","150%","175%","200%"], en: "F9 overlay size", es: "Tamaño overlay F9", den: "Scales the F9 performance monitor panel.", des: "Escala el panel de rendimiento F9." },
-  { key: "hud_placement", cat: "postfx", live: true, ports: ["cnf"], values: ["default","centered","screen edges"], en: "Ultrawide HUD placement", es: "Posición HUD Ultrawide", den: "Radar alignment on ultrawide monitors.", des: "Ubicación del radar en monitores ultrawide." },
-  { key: "hud_scale", cat: "postfx", live: true, ports: ["vodka","cnf"], values: ["default","50%","75%","100%","125%","150%"], en: "HUD scale", es: "Escala del HUD", den: "Scales radar & HUD elements.", des: "Tamaño del radar y elementos del HUD." },
-  { key: "language", cat: "postfx", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","en","es","pt-BR","de","fr","it","pl","tr","ru","zh-CN","zh-TW"], en: "F10 Menu language", es: "Idioma del menú F10", den: "Language used inside the in-game F10 overlay.", des: "Idioma del menú F10 dentro del juego." },
+  { key: "first_person", cat: "postfx", live: true, ports: ALL_PORTS, values: ONOFF, en: "First-person view (F7)", es: "Vista en primera persona (F7)", den: "Character's eye camera on foot & driving (1.0.2.1).", des: "Cámara en primera persona a pie y conduciendo (1.0.2.1)." },
+  { key: "first_person_fov", cat: "postfx", live: true, ports: ["vodka","dagorhir"], values: FOV_VALS, en: "First-person FOV", es: "FOV en primera persona", den: "Horizontal 16:9 field of view angle (70°–120°).", des: "Campo de visión horizontal en 16:9 (70°–120°)." },
+  { key: "motion_blur", cat: "postfx", live: true, ports: ALL_PORTS, values: ONOFF, en: "Motion blur", es: "Desenfoque de movimiento", den: "Camera and object motion blur.", des: "Desenfoque de movimiento de cámara y objetos." },
+  { key: "motion_blur_limit", cat: "postfx", live: true, ports: ALL_PORTS, values: ["default","4","8","12","16","24","32"], en: "Motion blur limit", es: "Límite de Motion Blur", den: "Maximum blur length (title default 16).", des: "Longitud máxima de desenfoque (default 16)." },
+  { key: "motion_blur_scale", cat: "postfx", live: true, ports: ALL_PORTS, values: ["default","0.25","0.5","0.75","1","1.5","2"], en: "Motion blur strength", es: "Intensidad de Motion Blur", den: "Multiplier on blur length (default 1).", des: "Factor multiplicador de intensidad (default 1)." },
+  { key: "depth_of_field", cat: "postfx", live: false, ports: ["vodka","darner","dagorhir","gimzzy"], values: ONOFF, en: "Depth of field", es: "Profundidad de campo (DoF)", den: "Off keeps background & cutscenes sharp.", des: "Apagado mantiene todo enfocado sin desenfoque de fondo." },
+  { key: "vignette", cat: "postfx", live: false, ports: ALL_PORTS, values: ONOFF, en: "Screen vignette", es: "Viñeta de pantalla", den: "Off removes darkened screen corners.", des: "Apagado quita el oscurecimiento de las esquinas." },
+  { key: "aim_vignette", cat: "postfx", live: false, ports: ["vodka","darner","dagorhir","gimzzy"], values: ONOFF, en: "Aim & speed vignette", es: "Viñeta al apuntar/acelerar", den: "Off removes dark vignette while aiming or driving fast.", des: "Apagado quita el oscurecimiento al apuntar o ir rápido." },
+  { key: "dark_edges", cat: "postfx", live: false, ports: ["vodka","darner","dagorhir","gimzzy"], values: ONOFF, en: "Dark screen edges", es: "Bordes oscuros", den: "Off removes top/bottom/side dark gradients.", des: "Apagado quita los degradados oscuros en bordes." },
+  { key: "screen_overlay", cat: "postfx", live: false, ports: ["darner"], values: ONOFF, en: "Screen overlay (Darner)", es: "Overlay de pantalla (Darner)", den: "Keep On alongside Dark screen edges to avoid sky blocks around trees.", des: "Mantener en On junto a Bordes oscuros para evitar artefactos en copas de árboles." },
+  { key: "heat_haze", cat: "postfx", live: false, ports: ["vodka","darner","dagorhir","gimzzy"], values: ONOFF, en: "Heat haze", es: "Distorsión por calor (Calima)", den: "Off removes shimmering heat distortion while keeping sky intact.", des: "Apagado quita la distorsión térmica manteniendo la atmósfera." },
+  { key: "gamma", cat: "postfx", live: true, ports: ALL_PORTS, values: GAMMA_VALS, en: "Gamma", es: "Gamma", den: "Picture gamma (15 = default 2.4).", des: "Gamma de imagen (15 = 2.4 por defecto)." },
+  { key: "exposure", cat: "postfx", live: true, ports: ALL_PORTS, values: EXP_VALS, en: "Exposure (EV)", es: "Exposición (EV)", den: "Live brightness offset from -2.0 to +2.0 EV.", des: "Compensación de brillo en vivo de -2.0 a +2.0 EV." },
+  { key: "panel_scale", cat: "postfx", live: true, ports: ["vodka","darner","dagorhir","cnf"], values: ["default","75%","100%","125%","150%","175%","200%"], en: "F9 overlay size", es: "Tamaño overlay F9", den: "Scales the F9 performance monitor panel.", des: "Escala el panel de rendimiento F9." },
+  { key: "hud_placement", cat: "postfx", live: true, ports: ["cnf","darner","dagorhir"], values: ["default","centered","screen edges"], en: "Ultrawide HUD placement", es: "Posición HUD Ultrawide", den: "Radar alignment on ultrawide monitors.", des: "Ubicación del radar en monitores ultrawide." },
+  { key: "hud_scale", cat: "postfx", live: true, ports: ["vodka","darner","dagorhir","cnf"], values: ["default","50%","75%","100%","125%","150%"], en: "HUD scale", es: "Escala del HUD", den: "Scales radar & HUD elements.", des: "Tamaño del radar y elementos del HUD." },
+  { key: "language", cat: "postfx", live: true, ports: ALL_PORTS, values: ["default","en","es","pt-BR","de","fr","it","pl","tr","ru","cs","zh-CN","zh-TW"], en: "F10 / F1 Menu language", es: "Idioma del menú F10 / F1", den: "Language used inside the in-game overlay.", des: "Idioma del menú F10 / F1 dentro del juego." },
 
   // --- WORLD & POPULATION ---
   { key: "texture_detail", cat: "world", live: true, ports: ["vodka","gimzzy","cnf"], values: ["default","full","1 level down","2 levels down"], en: "Texture detail (VRAM saver)", es: "Detalle de texturas (Ahorro VRAM)", den: "Drops streamed mips 1–2 levels to drastically lower VRAM.", des: "Baja 1–2 niveles de mips para reducir drásticamente VRAM." },
@@ -391,12 +400,13 @@ const F10_CATALOG = [
 // ---------- App State ----------
 let app = {
   lang: "es",
-  version: "2.0.0",
+  version: "2.1.0",
   repo: "GonzaCass/VicePorts",
+  cpu: { name: "", is_zen5: false, dagorhir_variant: "Universal" },
   state: null,
   monitors: [],
   presets: [],
-  iniByPort: { vodka: {}, gimzzy: {}, cnf: {} },
+  iniByPort: { vodka: {}, darner: {}, dagorhir: {}, gimzzy: {}, cnf: {} },
   savesByPort: {},
   backups: [],
   backupsDir: "",
@@ -837,11 +847,13 @@ function renderF10Tab() {
       continue;
     }
 
-    const supported = item.ports.includes(pid);
-    const portTag =
-      item.ports.length < 3
-        ? `<span class="mini-badge badge-port">${item.ports.map((x) => x.toUpperCase()).join("/")}</span>`
-        : "";
+    const supported =
+      item.ports.includes(pid) ||
+      (item.ports.length === 3 && item.ports.includes("vodka") && item.ports.includes("cnf"));
+    const isUniversal = item.ports.length >= 5 || (item.ports.length === 3 && item.ports.includes("vodka") && item.ports.includes("gimzzy") && item.ports.includes("cnf"));
+    const portTag = !isUniversal
+      ? `<span class="mini-badge badge-port">${item.ports.map((x) => x.toUpperCase()).join("/")}</span>`
+      : "";
 
     const row = document.createElement("div");
     row.className = "f10-item" + (isMod ? " modified" : "") + (!supported ? " unsupported" : "");
@@ -1047,8 +1059,16 @@ function renderUpdatesTab() {
     const p = app.state[id];
     const upd = app.portUpdates[id];
     let badgeHtml = `<span class="version-pill">${p.Root ? (p.Version ? `v${p.Version}` : t("detected")) : t("notDetected")}</span>`;
+    if (id === "dagorhir" && app.cpu && app.cpu.dagorhir_variant) {
+      badgeHtml += ` <span class="mini-badge badge-port">${app.cpu.dagorhir_variant}</span>`;
+    }
+    if (id === "darner") {
+      badgeHtml += ` <span class="mini-badge badge-live">DLSS 5</span>`;
+    }
     if (upd && upd.has_update) {
       badgeHtml += ` <span class="port-upd-badge">↑ v${upd.latest_version} ${t("updateAvailable")}</span>`;
+    } else if (upd && upd.latest_version && !p.Root && !upd.error) {
+      badgeHtml += ` <span class="version-pill">Latest: v${upd.latest_version}</span>`;
     } else if (upd && upd.latest_version && p.Root && !upd.error) {
       badgeHtml += ` <span class="mini-badge badge-live">${t("upToDate")} (v${upd.latest_version})</span>`;
     } else if (upd && upd.error) {
@@ -1609,6 +1629,11 @@ async function boot() {
     const data = await invoke("get_bootstrap");
     app.version = data.app_version;
     app.repo = data.repo;
+    app.cpu = data.cpu || { name: "", is_zen5: false, dagorhir_variant: "Universal" };
+    const dagTag = document.getElementById("dagorhirCpuTag");
+    if (dagTag && app.cpu.dagorhir_variant) {
+      dagTag.textContent = app.cpu.is_zen5 ? "ZEN 5" : "0.1%";
+    }
     app.state = data.state;
     app.monitors = data.monitors || [];
     app.presets = data.presets || [];

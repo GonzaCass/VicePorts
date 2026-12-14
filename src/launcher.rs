@@ -17,6 +17,7 @@ pub fn is_game_running() -> bool {
     if let Ok(o) = out {
         let txt = String::from_utf8_lossy(&o.stdout).to_ascii_lowercase();
         return txt.contains("\"vodka.exe\"")
+            || txt.contains("\"darner.exe\"")
             || txt.contains("\"larp.exe\"")
             || txt.contains("\"game_scarlett_master.exe\"");
     }
@@ -36,6 +37,13 @@ pub fn test_port_files(id: &str, root: &str) -> Result<(), String> {
         return Err("Select or download the port folder first.".to_string());
     }
     let exe = get_port_exe(id, root);
+    if !exe.is_file() {
+        return Err("Port executable is missing. Use Download/Update port.".to_string());
+    }
+    // Darner & Dagorhir manage/bundle or fetch their own runtimes cleanly
+    if id == "darner" || id == "dagorhir" {
+        return Ok(());
+    }
     let bin = exe.parent().unwrap_or_else(|| Path::new(root));
     for req in [
         r"D3D12\D3D12Core.dll",
@@ -161,65 +169,78 @@ pub fn build_port_command(
     cmd.current_dir(&profile.root);
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    // Strip any inherited LARP_* variables
+    // Strip any inherited LARP_* or DARNER_* variables
     for (k, _) in std::env::vars() {
-        if k.starts_with("LARP_") {
+        if k.starts_with("LARP_") || k.starts_with("DARNER_") {
             cmd.env_remove(&k);
         }
     }
 
-    cmd.env("LARP_GAME_DIR", game_dir);
-    cmd.env("LARP_CACHE_DIR", &profile.cache);
-    cmd.env("LARP_DATA_DIR", &profile.data);
-    cmd.env("LARP_DLSS_PATH", bin.join("dlss"));
-    cmd.env("LARP_FSR_PATH", bin.join("fsr"));
+    let prefix = if id == "darner" { "DARNER_" } else { "LARP_" };
+    let ek = |suffix: &str| format!("{}{}", prefix, suffix);
+
+    cmd.env(ek("GAME_DIR"), game_dir);
+    cmd.env(ek("CACHE_DIR"), &profile.cache);
+    cmd.env(ek("DATA_DIR"), &profile.data);
+    if id == "darner" {
+        if let Some(parent) = Path::new(&profile.data).parent() {
+            cmd.env("DARNER_HOME", parent);
+        }
+    }
+
+    if bin.join("dlss").is_dir() || (id != "darner" && id != "dagorhir") {
+        cmd.env(ek("DLSS_PATH"), bin.join("dlss"));
+    }
+    if bin.join("fsr").is_dir() || (id != "darner" && id != "dagorhir") {
+        cmd.env(ek("FSR_PATH"), bin.join("fsr"));
+    }
     if bin.join("streamline").is_dir() {
-        cmd.env("LARP_STREAMLINE_DIR", bin.join("streamline"));
+        cmd.env(ek("STREAMLINE_DIR"), bin.join("streamline"));
     }
     let mfg_dll = bin.join("mfg").join("MFGUnlocker.dll");
     if mfg_dll.is_file() {
         if id == "gimzzy" {
             cmd.env("LARP_MFG_UNLOCKER_DLL", &mfg_dll);
         } else {
-            cmd.env("LARP_MFG_UNLOCKER", &mfg_dll);
+            cmd.env(ek("MFG_UNLOCKER"), &mfg_dll);
         }
     }
     if bin.join("SDL3.dll").is_file() {
-        cmd.env("LARP_SDL_PATH", bin);
+        cmd.env(ek("SDL_PATH"), bin);
     }
 
     cmd.env(
-        "LARP_DISPLAY_MODE",
+        ek("DISPLAY_MODE"),
         if profile.display == "Ventana" || profile.display.eq_ignore_ascii_case("Windowed") {
             "windowed"
         } else {
             "borderless"
         },
     );
-    cmd.env("LARP_NO_TEARING", "1");
+    cmd.env(ek("NO_TEARING"), "1");
 
     if let Some(res_wh) = resolve_resolution_value(&profile.resolution) {
-        cmd.env("LARP_RESOLUTION", res_wh);
+        cmd.env(ek("RESOLUTION"), res_wh);
     }
 
-    if profile.ultrawide {
+    if profile.ultrawide && id != "darner" {
         cmd.env("LARP_ULTRAWIDE", "1");
     }
 
     // Apply startup-only env vars from settings.ini map when non-default
     let startup_env_map: [(&str, &str); 10] = [
-        ("hdr", "LARP_HDR"),
-        ("depth_of_field", "LARP_DEPTH_OF_FIELD"),
-        ("vignette", "LARP_VIGNETTE"),
-        ("aim_vignette", "LARP_AIM_VIGNETTE"),
-        ("dark_edges", "LARP_DARK_EDGES"),
-        ("heat_haze", "LARP_HEAT_HAZE"),
-        ("ray_reconstruction", "LARP_RR"),
-        ("nvapi_cvv", "LARP_CVV"),
-        ("panel_scale", "LARP_PANEL_SCALE"),
-        ("keep_graphics_pipelines", "LARP_KEEP_GRAPHICS_PIPELINES"),
+        ("hdr", "HDR"),
+        ("depth_of_field", "DEPTH_OF_FIELD"),
+        ("vignette", "VIGNETTE"),
+        ("aim_vignette", "AIM_VIGNETTE"),
+        ("dark_edges", "DARK_EDGES"),
+        ("heat_haze", "HEAT_HAZE"),
+        ("ray_reconstruction", "RR"),
+        ("nvapi_cvv", "CVV"),
+        ("panel_scale", "PANEL_SCALE"),
+        ("keep_graphics_pipelines", "KEEP_GRAPHICS_PIPELINES"),
     ];
-    for (ini_key, env_key) in startup_env_map {
+    for (ini_key, env_suffix) in startup_env_map {
         if let Some(val) = ini_settings.get(ini_key) {
             let v = val.trim().to_ascii_lowercase();
             if !v.is_empty() && v != "default" {
@@ -228,7 +249,15 @@ pub fn build_port_command(
                     "on" => "1".to_string(),
                     other => other.to_string(),
                 };
-                cmd.env(env_key, mapped);
+                cmd.env(ek(env_suffix), mapped);
+            }
+        }
+    }
+
+    if id == "darner" {
+        if let Some(v) = ini_settings.get("screen_overlay") {
+            if v.eq_ignore_ascii_case("off") {
+                cmd.env("DARNER_NO_SCREEN_OVERLAY", "1");
             }
         }
     }
@@ -240,7 +269,7 @@ pub fn build_port_command(
         .map(|s| s.as_str())
         .unwrap_or(&profile.fps);
     if !fps.is_empty() && !fps.eq_ignore_ascii_case("default") {
-        cmd.env("LARP_FRAME_RATE", fps);
+        cmd.env(ek("FRAME_RATE"), fps);
     }
 
     if id == "gimzzy" {

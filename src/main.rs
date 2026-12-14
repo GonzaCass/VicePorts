@@ -8,9 +8,9 @@ mod saves;
 mod updater;
 
 use config::{
-    detect_system_language, find_port, load_state, port_display_name, root_state_dir,
-    save_backups_root, save_state, set_port_folder, strip_verbatim_prefix, LauncherState,
-    APP_VERSION, LAUNCHER_REPO, PORT_ORDER,
+    detect_cpu_info, detect_system_language, find_port, load_state, port_display_name,
+    root_state_dir, save_backups_root, save_state, set_port_folder, strip_verbatim_prefix,
+    LauncherState, APP_VERSION, LAUNCHER_REPO, PORT_ORDER,
 };
 use display::detect_monitors;
 use ini::{builtin_presets, read_settings_ini, write_settings_ini};
@@ -42,6 +42,8 @@ const ASSET_HERO: &[u8] = include_bytes!("../assets/hero.jpg");
 const ASSET_ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ASSET_ICON_RGBA: &[u8] = include_bytes!("../assets/icon64.rgba");
 const ASSET_BADGE_VODKA: &[u8] = include_bytes!("../assets/badge_vodka.jpg");
+const ASSET_BADGE_DARNER: &[u8] = include_bytes!("../assets/badge_darner.jpg");
+const ASSET_BADGE_DAGORHIR: &[u8] = include_bytes!("../assets/badge_dagorhir.jpg");
 const ASSET_BADGE_GIMZZY: &[u8] = include_bytes!("../assets/badge_gimzzy.jpg");
 const ASSET_BADGE_CNF: &[u8] = include_bytes!("../assets/badge_cnf.jpg");
 
@@ -121,18 +123,29 @@ fn run_cli_check() {
         ini_counts.insert(id, ini.len());
         save_info.insert(id, inspect_saves(id, &p.data));
     }
+    let cpu = detect_cpu_info();
+    let mut ports_obj = serde_json::Map::new();
+    for id in PORT_ORDER {
+        let p = state.profile(id);
+        ports_obj.insert(
+            id.to_string(),
+            json!({
+                "version": p.version,
+                "root": p.root,
+                "ini_keys": ini_counts[id],
+                "saves": save_info[id]
+            }),
+        );
+    }
     let summary = json!({
         "app": "Vice Ports",
         "version": APP_VERSION,
         "repo": LAUNCHER_REPO,
+        "cpu": cpu,
         "game": state.game,
         "selected": state.selected,
         "monitors": monitors,
-        "ports": {
-            "vodka": { "version": state.vodka.version, "root": state.vodka.root, "ini_keys": ini_counts["vodka"], "saves": save_info["vodka"] },
-            "gimzzy": { "version": state.gimzzy.version, "root": state.gimzzy.root, "ini_keys": ini_counts["gimzzy"], "saves": save_info["gimzzy"] },
-            "cnf": { "version": state.cnf.version, "root": state.cnf.root, "ini_keys": ini_counts["cnf"], "saves": save_info["cnf"] }
-        }
+        "ports": ports_obj
     });
     println!("{}", serde_json::to_string_pretty(&summary).unwrap_or_default());
 }
@@ -148,10 +161,12 @@ fn build_bootstrap_payload(state: &LauncherState) -> Value {
         saves_by_port.insert(id.to_string(), json!(inspect_saves(id, &p.data)));
     }
     let backups = list_all_backups();
+    let cpu = detect_cpu_info();
     json!({
         "app_version": APP_VERSION,
         "repo": LAUNCHER_REPO,
         "system_language": detect_system_language(),
+        "cpu": cpu,
         "state": state,
         "monitors": monitors,
         "presets": presets,
@@ -715,6 +730,8 @@ fn main() {
                 "/assets/hero.jpg" => ("image/jpeg", ASSET_HERO),
                 "/assets/icon.png" => ("image/png", ASSET_ICON_PNG),
                 "/assets/badge_vodka.jpg" => ("image/jpeg", ASSET_BADGE_VODKA),
+                "/assets/badge_darner.jpg" => ("image/jpeg", ASSET_BADGE_DARNER),
+                "/assets/badge_dagorhir.jpg" => ("image/jpeg", ASSET_BADGE_DAGORHIR),
                 "/assets/badge_gimzzy.jpg" => ("image/jpeg", ASSET_BADGE_GIMZZY),
                 "/assets/badge_cnf.jpg" => ("image/jpeg", ASSET_BADGE_CNF),
                 _ => ("text/plain", b"Not Found"),

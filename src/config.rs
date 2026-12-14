@@ -3,16 +3,98 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "2.0.0";
+pub const APP_VERSION: &str = "2.1.0";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
-pub const PORT_ORDER: [&str; 3] = ["vodka", "gimzzy", "cnf"];
+pub const PORT_ORDER: [&str; 5] = ["vodka", "darner", "dagorhir", "gimzzy", "cnf"];
 
 pub fn port_display_name(id: &str) -> &'static str {
     match id {
         "vodka" => "VODKA",
+        "darner" => "DARNER",
+        "dagorhir" => "DAGORHIR",
         "gimzzy" => "GIMZZY",
         "cnf" => "CNF / LarpCity",
         _ => "Unknown",
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CpuInfo {
+    pub name: String,
+    pub is_zen5: bool,
+    pub dagorhir_variant: String,
+}
+
+pub fn detect_cpu_info() -> CpuInfo {
+    let mut name = String::new();
+    unsafe {
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn RegGetValueW(
+                hkey: isize,
+                lp_sub_key: *const u16,
+                lp_value: *const u16,
+                dw_flags: u32,
+                pdw_type: *mut u32,
+                pv_data: *mut u8,
+                pcb_data: *mut u32,
+            ) -> i32;
+        }
+        const HKEY_LOCAL_MACHINE: isize = -2147483646i32 as isize;
+        const RRF_RT_REG_SZ: u32 = 0x00000002;
+        let sub: Vec<u16> = "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0\0"
+            .encode_utf16()
+            .collect();
+        let val: Vec<u16> = "ProcessorNameString\0".encode_utf16().collect();
+        let mut buf = [0u16; 256];
+        let mut cb = (buf.len() * 2) as u32;
+        let status = RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            sub.as_ptr(),
+            val.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr() as *mut u8,
+            &mut cb,
+        );
+        if status == 0 && cb >= 2 {
+            let len = (cb as usize / 2).saturating_sub(1);
+            name = String::from_utf16_lossy(&buf[..len]).trim().to_string();
+        }
+    }
+
+    let low = name.to_ascii_lowercase();
+    let is_zen5 = low.contains("amd")
+        && (low.contains("ryzen 5 9")
+            || low.contains("ryzen 7 9")
+            || low.contains("ryzen 9 9")
+            || low.contains("9500f")
+            || low.contains("9600x")
+            || low.contains("9700x")
+            || low.contains("9800x3d")
+            || low.contains("9850x3d")
+            || low.contains("9900x")
+            || low.contains("9950x")
+            || low.contains("ryzen ai 3")
+            || low.contains("ryzen ai 4")
+            || low.contains("ryzen ai max")
+            || low.contains("z2 extreme")
+            || low.contains("threadripper 9")
+            || low.contains("threadripper pro 9")
+            || low.contains("epyc 9005"));
+
+    CpuInfo {
+        name: if name.is_empty() {
+            "x86-64 CPU".to_string()
+        } else {
+            name
+        },
+        is_zen5,
+        dagorhir_variant: if is_zen5 {
+            "Zen5".to_string()
+        } else {
+            "Universal".to_string()
+        },
     }
 }
 
@@ -129,6 +211,10 @@ pub struct LauncherState {
     pub selected: String,
     #[serde(rename = "vodka", default)]
     pub vodka: PortProfile,
+    #[serde(rename = "darner", default)]
+    pub darner: PortProfile,
+    #[serde(rename = "dagorhir", default)]
+    pub dagorhir: PortProfile,
     #[serde(rename = "gimzzy", default)]
     pub gimzzy: PortProfile,
     #[serde(rename = "cnf", default)]
@@ -151,6 +237,8 @@ impl Default for LauncherState {
             game: String::new(),
             selected: default_selected(),
             vodka: PortProfile::default(),
+            darner: PortProfile::default(),
+            dagorhir: PortProfile::default(),
             gimzzy: PortProfile::default(),
             cnf: PortProfile::default(),
             language: default_language(),
@@ -166,6 +254,8 @@ impl LauncherState {
     pub fn profile(&self, id: &str) -> &PortProfile {
         match id {
             "vodka" => &self.vodka,
+            "darner" => &self.darner,
+            "dagorhir" => &self.dagorhir,
             "gimzzy" => &self.gimzzy,
             _ => &self.cnf,
         }
@@ -174,6 +264,8 @@ impl LauncherState {
     pub fn profile_mut(&mut self, id: &str) -> &mut PortProfile {
         match id {
             "vodka" => &mut self.vodka,
+            "darner" => &mut self.darner,
+            "dagorhir" => &mut self.dagorhir,
             "gimzzy" => &mut self.gimzzy,
             _ => &mut self.cnf,
         }
@@ -222,10 +314,27 @@ pub fn detect_system_language() -> String {
 
 pub fn get_port_exe(id: &str, root: &str) -> PathBuf {
     let p = Path::new(root);
-    if id == "vodka" {
-        p.join("vodka.exe")
-    } else {
-        p.join("bin").join("larp.exe")
+    match id {
+        "vodka" => p.join("vodka.exe"),
+        "darner" => {
+            if p.join("darner.exe").is_file() {
+                p.join("darner.exe")
+            } else if p.join("bin").join("darner.exe").is_file() {
+                p.join("bin").join("darner.exe")
+            } else {
+                p.join("darner.exe")
+            }
+        }
+        "dagorhir" => {
+            if p.join("larp.exe").is_file() {
+                p.join("larp.exe")
+            } else if p.join("bin").join("larp.exe").is_file() {
+                p.join("bin").join("larp.exe")
+            } else {
+                p.join("larp.exe")
+            }
+        }
+        _ => p.join("bin").join("larp.exe"),
     }
 }
 
@@ -239,9 +348,13 @@ pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
     let subs = [
         "",
         "Larp",
+        "Darner",
+        "Dagorhir",
         "d",
         "package",
         r"package\Larp",
+        r"package\Darner",
+        r"package\Dagorhir",
         r"package\Gimzzy-Larp1",
         "Gimzzy-Larp1",
         "GimzzyLarpV4",
@@ -252,17 +365,39 @@ pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
         } else {
             base.join(sub)
         };
-        if id == "vodka" {
-            if candidate.join("vodka.exe").is_file() {
-                return Some(candidate);
+        match id {
+            "vodka" => {
+                if candidate.join("vodka.exe").is_file() {
+                    return Some(candidate);
+                }
             }
-        } else {
-            if !candidate.join("bin").join("larp.exe").is_file() {
-                continue;
+            "darner" => {
+                if candidate.join("darner.exe").is_file()
+                    || candidate.join("bin").join("darner.exe").is_file()
+                {
+                    return Some(candidate);
+                }
             }
-            let is_gimzzy = candidate.join("COPYRIGHT-GIMZZY.txt").exists();
-            if (id == "gimzzy") == is_gimzzy {
-                return Some(candidate);
+            "dagorhir" => {
+                let root_larp = candidate.join("larp.exe").is_file();
+                let bin_larp = candidate.join("bin").join("larp.exe").is_file();
+                let is_gimzzy = candidate.join("COPYRIGHT-GIMZZY.txt").exists();
+                let is_agpl = candidate.join("LICENSE-AGPL-3.0").exists();
+                if !is_gimzzy && (root_larp || (bin_larp && is_agpl)) {
+                    return Some(candidate);
+                }
+            }
+            _ => {
+                if !candidate.join("bin").join("larp.exe").is_file() {
+                    continue;
+                }
+                if candidate.join("LICENSE-AGPL-3.0").exists() {
+                    continue;
+                }
+                let is_gimzzy = candidate.join("COPYRIGHT-GIMZZY.txt").exists();
+                if (id == "gimzzy") == is_gimzzy {
+                    return Some(candidate);
+                }
             }
         }
     }
@@ -319,15 +454,19 @@ fn extract_semver_from_str(s: &str, allow_two_part: bool) -> Option<String> {
                 if i > d2 {
                     let mut end = i;
                     let mut parts = 2;
-                    if i < len && bytes[i] == b'.' {
+                    while i < len && bytes[i] == b'.' {
+                        let dot_pos = i;
                         i += 1;
-                        let d3 = i;
+                        let dn = i;
                         while i < len && bytes[i].is_ascii_digit() {
                             i += 1;
                         }
-                        if i > d3 {
+                        if i > dn {
                             end = i;
-                            parts = 3;
+                            parts += 1;
+                        } else {
+                            i = dot_pos;
+                            break;
                         }
                     }
                     // Optional -rc.N
@@ -340,7 +479,7 @@ fn extract_semver_from_str(s: &str, allow_two_part: bool) -> Option<String> {
                             end = j;
                         }
                     }
-                    if parts == 3 || allow_two_part {
+                    if parts >= 3 || allow_two_part {
                         return Some(s[start..end].to_string());
                     }
                 }
@@ -375,7 +514,13 @@ pub fn get_port_version(id: &str, root: &Path) -> String {
     }
     for part in root_str.split(&['\\', '/'][..]) {
         let low = part.to_ascii_lowercase();
-        if low.contains("larp") || low.contains("cnf") || low.contains("vodka") || low.contains("gimzzy") {
+        if low.contains("larp")
+            || low.contains("cnf")
+            || low.contains("vodka")
+            || low.contains("gimzzy")
+            || low.contains("darner")
+            || low.contains("dagorhir")
+        {
             if let Some(v) = extract_semver_from_str(part, true) {
                 return v;
             }
@@ -401,6 +546,15 @@ pub fn set_port_folder(profile: &mut PortProfile, id: &str, root: &Path) {
             data = local;
         } else if !data.exists() && roaming.exists() {
             data = roaming;
+        }
+    } else if id == "darner" {
+        let darner_local = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join("darner")
+            .join("data");
+        if !data.exists() && darner_local.exists() {
+            data = darner_local;
         }
     }
     if profile.data.is_empty() {
