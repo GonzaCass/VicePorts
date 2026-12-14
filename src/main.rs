@@ -357,32 +357,45 @@ fn handle_ipc_request(
                 };
 
                 // First-launch automatic GPU & NVIDIA Shader Heap setup (runs once per port exe!)
-                if auto_setup && !already_setup && !profile.root.is_empty() {
-                    let proxy_s = proxy.clone();
-                    let pid_s = port_id.clone();
-                    let setup_res = errors::ensure_first_launch_setup(
-                        &port_id,
-                        &profile.root,
-                        already_setup,
-                        move |msg| {
-                            emit_event(
-                                &proxy_s,
-                                "setup_status",
-                                json!({ "port_id": pid_s, "message": msg }),
-                            );
-                        },
-                    );
-                    if setup_res.nv_profile_ready && !setup_res.exe_key.is_empty() {
-                        let mut st = state_arc.lock().unwrap();
-                        if !st
-                            .setup_done_exes
-                            .iter()
-                            .any(|x| x.eq_ignore_ascii_case(&setup_res.exe_key))
-                        {
-                            st.setup_done_exes.push(setup_res.exe_key.clone());
-                            let _ = save_state(&st);
+                if auto_setup && !profile.root.is_empty() {
+                    if !already_setup {
+                        let proxy_s = proxy.clone();
+                        let pid_s = port_id.clone();
+                        let setup_res = errors::ensure_first_launch_setup(
+                            &port_id,
+                            &profile.root,
+                            already_setup,
+                            move |msg| {
+                                emit_event(
+                                    &proxy_s,
+                                    "setup_status",
+                                    json!({ "port_id": pid_s, "message": msg }),
+                                );
+                            },
+                        );
+                        if setup_res.nv_profile_ready && !setup_res.exe_key.is_empty() {
+                            let mut st = state_arc.lock().unwrap();
+                            if !st
+                                .setup_done_exes
+                                .iter()
+                                .any(|x| x.eq_ignore_ascii_case(&setup_res.exe_key))
+                            {
+                                st.setup_done_exes.push(setup_res.exe_key.clone());
+                                let _ = save_state(&st);
+                            }
                         }
                     }
+
+                    // Ensure VODKA has NVIDIA Streamline + MFG on NVIDIA GPUs (instant no-op once installed!)
+                    let proxy_sl = proxy.clone();
+                    let pid_sl = port_id.clone();
+                    errors::ensure_vodka_streamline_on_nvidia(&port_id, &profile.root, move |msg| {
+                        emit_event(
+                            &proxy_sl,
+                            "setup_status",
+                            json!({ "port_id": pid_sl, "message": msg }),
+                        );
+                    });
                 }
 
                 let child = prepare_and_spawn_port(&port_id, &profile, &game_exe, &ini_map, auto_backup)?;
@@ -719,6 +732,20 @@ fn handle_ipc_request(
                     }
                 }
                 Ok(json!({ "applied": true, "message": msg }))
+            }
+            "install_port_runtimes" => {
+                let port_id = payload["port_id"].as_str().unwrap_or("vodka").to_string();
+                let root = state_arc.lock().unwrap().profile(&port_id).root.clone();
+                let proxy_p = proxy.clone();
+                let pid_p = port_id.clone();
+                let msg = updater::repair_port_runtimes(&port_id, &root, move |step, pct| {
+                    emit_event(
+                        &proxy_p,
+                        "progress",
+                        json!({ "scope": "runtimes", "port_id": pid_p, "message": step, "percent": pct }),
+                    );
+                })?;
+                Ok(json!({ "ok": true, "message": msg }))
             }
             "open_log_file" => {
                 let port_id = payload["port_id"].as_str().unwrap_or("vodka");

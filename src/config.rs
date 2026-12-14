@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "2.4.0";
+pub const APP_VERSION: &str = "2.5.0";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
 pub const PORT_ORDER: [&str; 5] = ["vodka", "darner", "dagorhir", "gimzzy", "cnf"];
 
@@ -127,7 +127,11 @@ fn default_upscaler() -> String {
     "DLSS Balanced".to_string()
 }
 fn default_frames() -> String {
-    "FSR 2x".to_string()
+    if crate::errors::has_nvidia_driver() {
+        "DLSS 2x".to_string()
+    } else {
+        "FSR 2x".to_string()
+    }
 }
 fn default_fps() -> String {
     "60".to_string()
@@ -188,7 +192,7 @@ impl Default for PortProfile {
             cache: String::new(),
             version: String::new(),
             install_base: String::new(),
-            offline: false,
+            offline: true,
             resolution: default_resolution(),
             console: default_console(),
             upscaler: default_upscaler(),

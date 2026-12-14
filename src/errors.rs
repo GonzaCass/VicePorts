@@ -19,8 +19,54 @@ pub struct TranslatedExitError {
     pub tips_es: Vec<String>,
     pub tips_en: Vec<String>,
     pub suggest_nvprofile: bool,
+    pub suggest_streamline: bool,
     pub log_path: String,
     pub log_tail: String,
+}
+
+/// Removes ANSI CSI escape sequences (e.g. `\x1b[2m`, `\x1b[32m`, `\x1b[0m`) from log text.
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if matches!(chars.peek(), Some('[')) {
+                chars.next();
+                while let Some(ch) = chars.next() {
+                    if ch.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn parse_breakpad_u64(full_low: &str, key: &str) -> Option<u64> {
+    let idx = full_low.rfind(key)?;
+    let after = &full_low[idx + key.len()..];
+    let val_idx = after.find("value:")?;
+    let rest = &after[val_idx + 6..];
+    let digits: String = rest
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse::<u64>().ok()
+}
+
+fn parse_kv_u64(full_low: &str, key: &str) -> Option<u64> {
+    let idx = full_low.find(key)?;
+    let rest = &full_low[idx + key.len()..];
+    let digits: String = rest
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse::<u64>().ok()
 }
 
 pub fn logs_dir() -> PathBuf {
@@ -38,10 +84,22 @@ pub fn translate_exit_code(
 ) -> TranslatedExitError {
     let u = exit_code as u32;
     let hex_code = format!("0x{:08X}", u);
-    let log_tail = extract_log_highlights(log_path);
+    let raw_full = fs::read_to_string(log_path).unwrap_or_default();
+    let clean_full = strip_ansi(&raw_full);
+    let log_tail = extract_log_highlights_from_str(&clean_full);
+    let full_low = clean_full.to_ascii_lowercase();
     let low_tail = log_tail.to_ascii_lowercase();
 
-    let (symbolic, title_es, title_en, detail_es, detail_en, mut tips_es, mut tips_en, mut suggest_nv) =
+    let (
+        symbolic,
+        title_es_base,
+        title_en_base,
+        detail_es_base,
+        detail_en_base,
+        tips_es_base,
+        tips_en_base,
+        mut suggest_nv,
+    ) =
         match u {
             0x887A0005 => (
                 "DXGI_ERROR_DEVICE_REMOVED",
@@ -293,35 +351,86 @@ pub fn translate_exit_code(
             ),
         };
 
-    // Enrich tips based on actual log content!
+    let mut title_es = title_es_base.to_string();
+    let mut title_en = title_en_base.to_string();
+    let mut detail_es = detail_es_base.to_string();
+    let mut detail_en = detail_en_base.to_string();
+    let mut tips_es: Vec<String> = tips_es_base.into_iter().map(String::from).collect();
+    let mut tips_en: Vec<String> = tips_en_base.into_iter().map(String::from).collect();
+    let mut suggest_streamline = false;
+
+    // Enrich diagnosis & tips based on full session log signals
+    let has_nv_driver_crash = full_low.contains("nvwgf2umx.dll")
+        && (full_low.contains("unhandled exception") || full_low.contains("dxgi.dll"));
+    let has_fsr_fg_on = full_low.contains("fsr frame generation: on")
+        || full_low.contains("frame_generator=fsr");
+    let has_missing_streamline = full_low.contains("streamline: not set up")
+        || full_low.contains("frame generation by dlss not there")
+        || full_low.contains("sl.interposer.dll");
+
+    if has_nv_driver_crash {
+        title_es = "Crash del controlador NVIDIA Direct3D 12 (nvwgf2umx.dll)".to_string();
+        title_en = "NVIDIA Direct3D 12 Driver Crash (nvwgf2umx.dll)".to_string();
+        detail_es = "El driver gráfico de NVIDIA (nvwgf2umx.dll) falló durante la presentación de cuadros (DXGI Present) con un acceso inválido a memoria (0xC0000005).".to_string();
+        detail_en = "The NVIDIA graphics driver (nvwgf2umx.dll) crashed during DXGI frame presentation with an access violation (0xC0000005).".to_string();
+
+        if has_fsr_fg_on {
+            tips_es.insert(0, "FSR Frame Generation en GPU NVIDIA suele provocar crashes en nvwgf2umx.dll: instala NVIDIA Streamline (botón abajo) y cambia 'Generador de cuadros' a NVIDIA DLSS, o desactiva Frame Generation.".to_string());
+            tips_en.insert(0, "AMD FSR Frame Generation on NVIDIA GPUs can crash nvwgf2umx.dll during Present: install NVIDIA Streamline (button below) and switch 'Frame Generator' to NVIDIA DLSS, or turn Frame Generation Off.".to_string());
+        }
+        if let Some(vram_mib) = parse_kv_u64(&full_low, "vram_mib=") {
+            if vram_mib <= 9000 && (full_low.contains("3840x2160") || full_low.contains("width=3840")) {
+                let gb = (vram_mib as f64) / 1024.0;
+                tips_es.insert(0, format!("Estás corriendo a 4K (3840×2160) en una GPU de {:.0} GB de VRAM: baja la resolución a 1080p (1920×1080) o 1440p (2560×1440) para evitar saturar la memoria gráfica.", gb));
+                tips_en.insert(0, format!("Running at 4K (3840×2160) on an {:.0} GB VRAM GPU exhausts video memory: lower resolution to 1080p (1920×1080) or 1440p (2560×1440).", gb));
+            }
+        }
+        tips_es.push("Cierra overlays externos (MSI Afterburner/RTSS, Discord overlay, NVIDIA App) y actualiza el driver de NVIDIA.".to_string());
+        tips_en.push("Close third-party overlays (MSI Afterburner/RTSS, Discord overlay, NVIDIA App) and update your NVIDIA driver.".to_string());
+    }
+
+    if has_missing_streamline && port_id == "vodka" {
+        suggest_streamline = true;
+        tips_es.insert(0, "Falta NVIDIA Streamline (sl.interposer.dll): haz clic en 'Instalar NVIDIA Streamline + Runtimes' abajo para activar DLSS Frame Generation nativo.".to_string());
+        tips_en.insert(0, "NVIDIA Streamline (sl.interposer.dll) is missing: click 'Install NVIDIA Streamline + Runtimes' below to enable native DLSS Frame Generation.".to_string());
+    }
+
+    if let Some(swap_free_kb) = parse_breakpad_u64(&full_low, "system.memory.swap.free") {
+        if swap_free_kb < 4_194_304 {
+            let gb = (swap_free_kb as f64) / 1_048_576.0;
+            tips_es.insert(0, format!("Memoria virtual/pagefile casi agotada ({:.1} GB libres): aumenta el archivo de paginación de Windows a 32 GB (32768 MB) y cierra navegadores/apps en segundo plano.", gb));
+            tips_en.insert(0, format!("Windows virtual memory / pagefile was nearly exhausted ({:.1} GB free): increase Windows pagefile to 32 GB (32768 MB) and close background apps.", gb));
+        }
+    } else if low_tail.contains("out of memory") || low_tail.contains("pagefile") || low_tail.contains("commit") {
+        tips_es.insert(0, "El log indica falta de memoria/pagefile: amplía el archivo de paginación de Windows a 32 GB o reduce VRAM.".to_string());
+        tips_en.insert(0, "The log reports low memory/pagefile: increase Windows pagefile to 32 GB or lower VRAM usage.".to_string());
+    }
+
+    if full_low.contains("submit.backtrace.io") {
+        tips_es.push("Activa 'Bloquear salida a internet (Firewall)' en la pestaña Jugar para evitar que el juego intente subir reportes de crash.".to_string());
+        tips_en.push("Enable 'Block outbound internet (Firewall)' on the Play tab to keep the title offline and prevent crash dump uploads.".to_string());
+    }
+
     if low_tail.contains("nvprofile") || low_tail.contains("shader heap") || low_tail.contains("device_removed") || low_tail.contains("887a0005") {
         suggest_nv = true;
     }
     if low_tail.contains("nvngx_dlssd") || low_tail.contains("ray reconstruction") {
-        tips_es.insert(0, "El log menciona Ray Reconstruction / nvngx_dlssd.dll: desactívalo en F10 o descarga los runtimes.");
-        tips_en.insert(0, "The log mentions Ray Reconstruction / nvngx_dlssd.dll: disable it in F10 or download runtimes.");
-    }
-    if low_tail.contains("out of memory") || low_tail.contains("pagefile") || low_tail.contains("commit") {
-        tips_es.insert(0, "El log indica falta de memoria/pagefile: amplía el archivo de paginación de Windows o reduce VRAM.");
-        tips_en.insert(0, "The log reports low memory/pagefile: increase Windows pagefile or lower VRAM usage.");
-    }
-
-    // Only suggest nvprofile on ports that support it
-    if port_id == "gimzzy" {
-        // Gimzzy uses nvidia-profile.cmd; still supported!
+        tips_es.insert(0, "El log menciona Ray Reconstruction / nvngx_dlssd.dll: desactívalo en F10 o descarga los runtimes.".to_string());
+        tips_en.insert(0, "The log mentions Ray Reconstruction / nvngx_dlssd.dll: disable it in F10 or download runtimes.".to_string());
     }
 
     TranslatedExitError {
         exit_code,
         hex_code,
         symbolic: symbolic.to_string(),
-        title_es: title_es.to_string(),
-        title_en: title_en.to_string(),
-        detail_es: detail_es.to_string(),
-        detail_en: detail_en.to_string(),
-        tips_es: tips_es.into_iter().map(String::from).collect(),
-        tips_en: tips_en.into_iter().map(String::from).collect(),
+        title_es,
+        title_en,
+        detail_es,
+        detail_en,
+        tips_es,
+        tips_en,
         suggest_nvprofile: suggest_nv,
+        suggest_streamline,
         log_path: log_path.to_string_lossy().to_string(),
         log_tail,
     }
@@ -331,31 +440,54 @@ pub fn extract_log_highlights(log_path: &Path) -> String {
     let Ok(raw) = fs::read_to_string(log_path) else {
         return String::new();
     };
-    let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
+    extract_log_highlights_from_str(&strip_ansi(&raw))
+}
+
+fn extract_log_highlights_from_str(clean: &str) -> String {
+    let lines: Vec<&str> = clean.lines().filter(|l| !l.trim().is_empty()).collect();
     if lines.is_empty() {
         return String::new();
     }
-    // Prefer error/panic/fatal lines near the end, plus the last 12 lines
+    // Search last 140 lines so exceptions printed before Breakpad dump (~40 lines) are always captured
     let mut picked: Vec<&str> = Vec::new();
-    let tail_start = lines.len().saturating_sub(60);
+    let tail_start = lines.len().saturating_sub(140);
     for &line in &lines[tail_start..] {
         let low = line.to_ascii_lowercase();
-        if low.contains("error")
+        if low.contains("unhandled exception")
+            || low.contains("first-chance exception")
+            || low.contains("nvwgf2umx")
+            || low.contains("error")
             || low.contains("panic")
             || low.contains("fatal")
             || low.contains("dxgi")
             || low.contains("device_removed")
             || low.contains("failed")
             || low.contains("shader heap")
+            || low.contains("streamline: not set up")
+            || low.contains("system.memory.swap.free")
             || low.contains("warn")
         {
             picked.push(line);
         }
     }
-    let slice: Vec<&str> = if picked.len() >= 3 {
-        picked.into_iter().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect()
+    let slice: Vec<&str> = if picked.len() >= 2 {
+        picked
+            .into_iter()
+            .rev()
+            .take(14)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
     } else {
-        lines.into_iter().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect()
+        lines
+            .into_iter()
+            .rev()
+            .take(14)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
     };
     slice.join("\n")
 }
@@ -677,4 +809,70 @@ where
     }
 
     res
+}
+
+/// On NVIDIA GPUs launching VODKA, ensures `streamline\sl.interposer.dll` (and Universal MFG-Unlocker)
+/// are installed via VODKA's `scripts\get-runtimes.ps1` if missing. Fast no-op (< 1 ms) once present.
+pub fn ensure_vodka_streamline_on_nvidia<F>(
+    port_id: &str,
+    port_root: &str,
+    mut on_status: F,
+) -> bool
+where
+    F: FnMut(&str),
+{
+    if port_id != "vodka" || port_root.is_empty() || !has_nvidia_driver() {
+        return false;
+    }
+    let root = Path::new(port_root);
+    let sl_dll = root.join("streamline").join("sl.interposer.dll");
+    if sl_dll.is_file() {
+        return false;
+    }
+    let rt_script = root.join("scripts").join("get-runtimes.ps1");
+    if !rt_script.is_file() {
+        return false;
+    }
+    on_status("Installing NVIDIA Streamline + MFG runtimes for DLSS Frame Generation (first-time setup)...");
+    crate::updater::run_vodka_get_runtimes(root, &["Streamline", "MFG"]).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_ansi_codes_cleanly() {
+        let s = "\x1b[2m2026-12-14T22:30:28Z\x1b[0m \x1b[32m INFO\x1b[0m host device";
+        assert_eq!(strip_ansi(s), "2026-12-14T22:30:28Z  INFO host device");
+    }
+
+    #[test]
+    fn diagnoses_nvidia_fsr_4k_swap_streamline_crash() {
+        let tmp = std::env::temp_dir().join("viceports_test_vodka_crash.log");
+        let sample = concat!(
+            "\x1b[2m2026-12-14T22:30:28Z\x1b[0m \x1b[32m INFO\x1b[0m host device: selected hardware adapter name=\"NVIDIA GeForce RTX 4060 Ti\" vram_mib=7939\n",
+            "\x1b[2m2026-12-14T22:30:28Z\x1b[0m \x1b[32m INFO\x1b[0m Streamline: not set up (no C:\\vodka\\streamline\\sl.interposer.dll); no DLSS frame generation\n",
+            "resolution     the title's output size this run: 3840x2160 from LARP_RESOLUTION\n",
+            "\x1b[2m2026-12-14T22:30:31Z\x1b[0m \x1b[32m INFO\x1b[0m FSR frame generation: on, 1 generated to each frame of the title (2x)\n",
+            "larp: unhandled exception 0xc0000005 at nvwgf2umx.dll+0xb16efc (read 0x650000001ad: nothing mapped there)\n",
+            "  #0  nvwgf2umx.dll+0xb16efc\n",
+            "  #15 dxgi.dll+0x4f7a\n",
+            "BacktraceBreakpad: parameter `system.memory.swap.free`, value: `1435796`\n",
+            "BacktraceBreakpad: URL: https://submit.backtrace.io/paradise/minidump\n"
+        );
+        fs::write(&tmp, sample).unwrap();
+        let res = translate_exit_code(-1073741819, "vodka", &tmp);
+        let _ = fs::remove_file(&tmp);
+
+        assert_eq!(res.hex_code, "0xC0000005");
+        assert!(res.title_es.contains("nvwgf2umx.dll"));
+        assert!(res.suggest_streamline);
+        assert!(!res.log_tail.contains('\x1b'));
+        assert!(res.log_tail.contains("nvwgf2umx.dll+0xb16efc"));
+        assert!(res.tips_es.iter().any(|t| t.contains("1.4 GB")));
+        assert!(res.tips_es.iter().any(|t| t.contains("Streamline")));
+        assert!(res.tips_es.iter().any(|t| t.contains("4K")));
+        assert!(res.tips_es.iter().any(|t| t.contains("Firewall")));
+    }
 }

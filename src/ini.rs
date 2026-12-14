@@ -201,6 +201,12 @@ pub struct BuiltinPreset {
 
 pub fn builtin_presets() -> Vec<BuiltinPreset> {
     let mut presets = Vec::new();
+    let is_nvidia = crate::errors::has_nvidia_driver();
+    let pref_upscaler = if is_nvidia { "dlss" } else { "fsr" };
+    let pref_fg = if is_nvidia { "dlss" } else { "fsr" };
+    let pref_fg_label = if is_nvidia { "DLSS 2x" } else { "FSR 2x" };
+    let pref_upsc_perf = if is_nvidia { "DLSS Performance" } else { "FSR Performance" };
+    let pref_upsc_bal = if is_nvidia { "DLSS Balanced" } else { "FSR Balanced" };
 
     // 1. Original / Console Default
     presets.push(BuiltinPreset {
@@ -220,11 +226,11 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
     // 2. Performance / Low VRAM (6-8 GB)
     let mut low = BTreeMap::new();
     for (k, v) in [
-        ("upscaler", "dlss"),
+        ("upscaler", pref_upscaler),
         ("upscaler_mode", "performance"),
-        ("frame_generator", "fsr"),
+        ("frame_generator", pref_fg),
         ("frame_generation", "2x"),
-        ("reflex", "on"),
+        ("reflex", if is_nvidia { "on" } else { "off" }),
         ("texture_detail", "1 level down"),
         ("motion_blur", "off"),
         ("depth_of_field", "off"),
@@ -261,25 +267,25 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         id: "performance_vram".into(),
         name_en: "Max Performance (8 GB VRAM)".into(),
         name_es: "Máximo Rendimiento (8 GB VRAM)".into(),
-        desc_en: "Series S + DLSS Performance + 2x FG + trimmed RT, shadows & VRAM.".into(),
-        desc_es: "Series S + DLSS Performance + FG 2x + RT, sombras y VRAM reducidos.".into(),
+        desc_en: format!("Series S + {} + {} FG + trimmed RT, shadows & VRAM.", pref_upsc_perf, pref_fg_label),
+        desc_es: format!("Series S + {} + FG {} + RT, sombras y VRAM reducidos.", pref_upsc_perf, pref_fg_label),
         badge: "FPS+".into(),
         console: "Series S".into(),
         fps: "60".into(),
-        upscaler: "DLSS Performance".into(),
-        frames: "FSR 2x".into(),
+        upscaler: pref_upsc_perf.into(),
+        frames: pref_fg_label.into(),
         ini: low,
     });
 
     // 3. Balanced / Sweet Spot (Recommended)
     let mut bal = BTreeMap::new();
     for (k, v) in [
-        ("upscaler", "dlss"),
+        ("upscaler", pref_upscaler),
         ("upscaler_mode", "balanced"),
         ("upscaler_sharpening", "0.3"),
-        ("frame_generator", "fsr"),
+        ("frame_generator", pref_fg),
         ("frame_generation", "2x"),
-        ("reflex", "on"),
+        ("reflex", if is_nvidia { "on" } else { "off" }),
         ("texture_detail", "full"),
         ("motion_blur", "off"),
         ("vignette", "off"),
@@ -302,13 +308,13 @@ pub fn builtin_presets() -> Vec<BuiltinPreset> {
         id: "balanced".into(),
         name_en: "Balanced Sweet Spot".into(),
         name_es: "Equilibrado (Recomendado)".into(),
-        desc_en: "Series S + DLSS Balanced + 2x FG + Reflex + clean post-processing.".into(),
-        desc_es: "Series S + DLSS Balanced + FG 2x + Reflex + post-proceso limpio.".into(),
+        desc_en: format!("Series S + {} + {} FG + clean post-processing.", pref_upsc_bal, pref_fg_label),
+        desc_es: format!("Series S + {} + FG {} + post-proceso limpio.", pref_upsc_bal, pref_fg_label),
         badge: "SWEET SPOT".into(),
         console: "Series S".into(),
         fps: "60".into(),
-        upscaler: "DLSS Balanced".into(),
-        frames: "FSR 2x".into(),
+        upscaler: pref_upsc_bal.into(),
+        frames: pref_fg_label.into(),
         ini: bal,
     });
 

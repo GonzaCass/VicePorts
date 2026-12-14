@@ -627,15 +627,17 @@ where
         }
     }
 
-    // VODKA: carry over runtimes & run get-runtimes.ps1 if needed
+    // VODKA: carry over runtimes & run get-runtimes.ps1 (including Streamline + MFG for native DLSS FG!)
     if port_id == "vodka" {
-        on_progress("Preparing VODKA runtimes (D3D12, DLSS, FSR, SDL3)...", 78);
+        on_progress("Preparing VODKA runtimes (D3D12, DLSS, Streamline, MFG, FSR, SDL3)...", 78);
         if !profile.root.is_empty() {
             let old_root = Path::new(&profile.root);
             for item in [
                 "D3D12",
                 "dlss",
+                "dlss-int8",
                 "fsr",
+                "xess",
                 "streamline",
                 "mfg",
                 "SDL3.dll",
@@ -648,23 +650,10 @@ where
                 }
             }
         }
-        let rt_script = new_root.join("scripts").join("get-runtimes.ps1");
-        if rt_script.is_file() {
-            let _ = Command::new("powershell.exe")
-                .args([
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    &rt_script.to_string_lossy(),
-                    "-Destination",
-                    &new_root.to_string_lossy(),
-                    "-Components",
-                    "D3D12,DLSS,FSR,SDL3",
-                ])
-                .creation_flags(CREATE_NO_WINDOW)
-                .status();
-        }
+        let _ = run_vodka_get_runtimes(
+            &new_root,
+            &["D3D12", "DLSS", "Streamline", "MFG", "FSR", "SDL3"],
+        );
     }
 
     test_port_files(port_id, &new_root.to_string_lossy())?;
@@ -882,4 +871,120 @@ where
         .map_err(|e| format!("Failed launching updater helper: {}", e))?;
 
     Ok(())
+}
+
+/// Runs VODKA's `scripts\get-runtimes.ps1` via PowerShell `-Command` with a real `@(...)` array
+/// so Windows PowerShell 5.1 `[ValidateSet]` binds each component properly.
+pub fn run_vodka_get_runtimes(port_root: &Path, components: &[&str]) -> Result<String, String> {
+    let rt_script = port_root.join("scripts").join("get-runtimes.ps1");
+    if !rt_script.is_file() {
+        return Err(format!(
+            "Runtime script not found: {}",
+            rt_script.display()
+        ));
+    }
+
+    let safe_script = rt_script.to_string_lossy().replace('\'', "''");
+    let safe_dest = port_root.to_string_lossy().replace('\'', "''");
+
+    let run_once = |comps: &[&str]| -> Result<std::process::Output, String> {
+        let arr = comps
+            .iter()
+            .map(|c| format!("'{}'", c.replace('\'', "''")))
+            .collect::<Vec<_>>()
+            .join(",");
+        let cmd = format!(
+            "& '{safe_script}' -Destination '{safe_dest}' -Components @({arr}); exit $LASTEXITCODE"
+        );
+        Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &cmd])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Failed running get-runtimes.ps1: {}", e))
+    };
+
+    let out = run_once(components)?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).trim().to_string());
+    }
+
+    // Fallback for older VODKA scripts that did not include MFG in ValidateSet
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    if components.contains(&"MFG") && stderr.contains("ValidateSet") {
+        let reduced: Vec<&str> = components.iter().copied().filter(|&c| c != "MFG").collect();
+        if !reduced.is_empty() {
+            let out2 = run_once(&reduced)?;
+            if out2.status.success() {
+                return Ok(String::from_utf8_lossy(&out2.stdout).trim().to_string());
+            }
+            let err2 = String::from_utf8_lossy(&out2.stderr).trim().to_string();
+            return Err(if err2.is_empty() {
+                "Runtime download failed.".to_string()
+            } else {
+                err2
+            });
+        }
+    }
+
+    let err = stderr.trim().to_string();
+    Err(if err.is_empty() {
+        format!(
+            "get-runtimes.ps1 exited with code {}.",
+            out.status.code().unwrap_or(1)
+        )
+    } else {
+        err
+    })
+}
+
+/// Download/verify all recommended runtimes for an already-installed port (e.g. VODKA Streamline + MFG + DLSS + FSR + D3D12 + SDL3).
+pub fn repair_port_runtimes<F>(
+    port_id: &str,
+    port_root: &str,
+    mut on_progress: F,
+) -> Result<String, String>
+where
+    F: FnMut(&str, u32),
+{
+    assert_no_game_running()?;
+    if port_root.is_empty() {
+        return Err("Select or download the port folder first.".to_string());
+    }
+    let root = Path::new(port_root);
+    if !root.is_dir() {
+        return Err(format!("Port folder does not exist: {}", port_root));
+    }
+
+    match port_id {
+        "vodka" => {
+            on_progress(
+                "Verifying & downloading VODKA runtimes (D3D12, DLSS, Streamline, MFG, FSR, SDL3)...",
+                20,
+            );
+            run_vodka_get_runtimes(
+                root,
+                &["D3D12", "DLSS", "Streamline", "MFG", "FSR", "SDL3"],
+            )?;
+            on_progress("Runtimes verified!", 100);
+            Ok("VODKA runtimes verified (D3D12, DLSS, Streamline, MFG, FSR, SDL3).".to_string())
+        }
+        "darner" => {
+            let exe = get_port_exe("darner", port_root);
+            if !exe.is_file() {
+                return Err("darner.exe not found.".to_string());
+            }
+            on_progress("Checking Darner runtimes...", 30);
+            let _ = Command::new(&exe)
+                .args(["get-dlss"])
+                .current_dir(root)
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+            on_progress("Done!", 100);
+            Ok("Darner runtimes checked.".to_string())
+        }
+        _ => Err(format!(
+            "{} bundles its own runtimes. Use 'Update port' to reinstall cleanly.",
+            port_display_name(port_id)
+        )),
+    }
 }

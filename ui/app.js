@@ -151,6 +151,9 @@ const I18N = {
     logExcerptLabel: "Últimas líneas del log",
     applyNvProfile: "Aplicar perfil NVIDIA Shader Heap (Admin)",
     nvProfileShort: "NVIDIA Shader Heap",
+    installRuntimesBtn: "Instalar NVIDIA Streamline + Runtimes",
+    runtimesShort: "Runtimes (DLSS/Streamline)",
+    runtimesInstalledOk: "Runtimes verificados e instalados (D3D12, DLSS, Streamline, MFG, FSR, SDL3).",
     openFullLog: "Abrir log completo",
     openLogShort: "Ver log",
     close: "Cerrar",
@@ -300,6 +303,9 @@ const I18N = {
     logExcerptLabel: "Recent log lines",
     applyNvProfile: "Apply NVIDIA Shader Heap Profile (Admin)",
     nvProfileShort: "NVIDIA Shader Heap",
+    installRuntimesBtn: "Install NVIDIA Streamline + Runtimes",
+    runtimesShort: "Runtimes (DLSS/Streamline)",
+    runtimesInstalledOk: "Runtimes verified & installed (D3D12, DLSS, Streamline, MFG, FSR, SDL3).",
     openFullLog: "Open full log",
     openLogShort: "View log",
     close: "Close",
@@ -792,7 +798,10 @@ function renderQuickControls() {
 
   let fg = ini.frame_generation || "default";
   let fgen = ini.frame_generator || "default";
-  if (fg === "default" && p.Frames === "FSR 2x") {
+  if (fg === "default" && p.Frames === "DLSS 2x") {
+    fg = "2x";
+    fgen = "dlss";
+  } else if (fg === "default" && p.Frames === "FSR 2x") {
     fg = "2x";
     fgen = "fsr";
   } else if (fg === "default" && p.Frames === "Apagado") {
@@ -1162,6 +1171,7 @@ function renderUpdatesTab() {
         </div>
         <div class="row-actions">
           <button class="primary-btn small-btn btn-upd-port">${p.Root ? t("btnUpdatePort") : t("btnDownloadPort")}</button>
+          ${p.Root && id === "vodka" ? `<button class="secondary-btn small-btn btn-runtimes">${t("runtimesShort")}</button>` : ""}
           ${p.Root ? `<button class="secondary-btn small-btn btn-nv-prof">${t("nvProfileShort")}</button>` : ""}
           ${p.Root ? `<button class="ghost-btn small-btn btn-open-log">${t("openLogShort")}</button>` : ""}
           <button class="secondary-btn small-btn btn-pick-root">${t("choosePortDir")}</button>
@@ -1176,6 +1186,10 @@ function renderUpdatesTab() {
       </div>
     `;
     card.querySelector(".btn-upd-port").addEventListener("click", () => triggerPortUpdate(id));
+    const rtBtn = card.querySelector(".btn-runtimes");
+    if (rtBtn) {
+      rtBtn.addEventListener("click", () => runInstallRuntimes(id));
+    }
     const nvBtn = card.querySelector(".btn-nv-prof");
     if (nvBtn) {
       nvBtn.addEventListener("click", () => runNvidiaProfile(id));
@@ -1374,9 +1388,30 @@ function showCrashModal(portId, ei) {
     logWrap.classList.add("hidden");
   }
 
+  const rtBtn = document.getElementById("btnCrashInstallRuntimes");
+  rtBtn.classList.toggle("hidden", !ei.suggest_streamline);
   const nvBtn = document.getElementById("btnCrashApplyNv");
   nvBtn.classList.toggle("hidden", !ei.suggest_nvprofile);
   document.getElementById("crashModal").classList.remove("hidden");
+}
+
+async function runInstallRuntimes(portId) {
+  if (app.busy) return;
+  try {
+    app.busy = true;
+    setProgress(15, true);
+    setStatus(`${PORT_NAMES[portId]}: downloading & verifying Streamline + DLSS + MFG + FSR runtimes...`, "busy");
+    renderQuickControls();
+    await invoke("install_port_runtimes", { port_id: portId });
+    setProgress(0, false);
+    setStatus(`${PORT_NAMES[portId]}: ${t("runtimesInstalledOk")}`);
+  } catch (err) {
+    setProgress(0, false);
+    setStatus(err.message, "error");
+  } finally {
+    app.busy = false;
+    renderQuickControls();
+  }
 }
 
 async function runNvidiaProfile(portId) {
@@ -1620,6 +1655,10 @@ function bindEvents() {
   const closeCrash = () => document.getElementById("crashModal").classList.add("hidden");
   document.getElementById("btnCloseCrashModal").addEventListener("click", closeCrash);
   document.getElementById("btnCrashOk").addEventListener("click", closeCrash);
+  document.getElementById("btnCrashInstallRuntimes").addEventListener("click", async () => {
+    if (!app.lastCrash) return;
+    await runInstallRuntimes(app.lastCrash.portId);
+  });
   document.getElementById("btnCrashApplyNv").addEventListener("click", async () => {
     if (!app.lastCrash) return;
     await runNvidiaProfile(app.lastCrash.portId);
