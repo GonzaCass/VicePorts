@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "2.5.2";
+pub const APP_VERSION: &str = "3.0.0";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
 pub const PORT_ORDER: [&str; 5] = ["vodka", "darner", "dagorhir", "gimzzy", "cnf"];
 
@@ -145,6 +145,12 @@ fn default_stream_budget() -> String {
 fn default_language() -> String {
     "auto".to_string()
 }
+fn default_theme_mode() -> String {
+    "dark".to_string()
+}
+fn default_accent_theme() -> String {
+    "violet".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -233,6 +239,12 @@ pub struct LauncherState {
     pub auto_backup_on_launch: bool,
     #[serde(rename = "AutoSetupOnLaunch", default = "default_true")]
     pub auto_setup_on_launch: bool,
+    #[serde(rename = "IncludePrereleases", default = "default_true")]
+    pub include_prereleases: bool,
+    #[serde(rename = "ThemeMode", default = "default_theme_mode")]
+    pub theme_mode: String,
+    #[serde(rename = "AccentTheme", default = "default_accent_theme")]
+    pub accent_theme: String,
     #[serde(rename = "SetupDoneExes", default)]
     pub setup_done_exes: Vec<String>,
     #[serde(rename = "CustomPresets", default)]
@@ -254,6 +266,9 @@ impl Default for LauncherState {
             auto_check_launcher: true,
             auto_backup_on_launch: true,
             auto_setup_on_launch: true,
+            include_prereleases: true,
+            theme_mode: default_theme_mode(),
+            accent_theme: default_accent_theme(),
             setup_done_exes: Vec::new(),
             custom_presets: Vec::new(),
         }

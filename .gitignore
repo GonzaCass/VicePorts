@@ -2,3 +2,4 @@
 Cargo.lock
 *.tmp
 *.new
+/frontend/node_modules

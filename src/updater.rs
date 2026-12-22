@@ -23,12 +23,16 @@ pub struct PortUpdateInfo {
     pub latest_version: String,
     pub has_update: bool,
     pub is_installed: bool,
+    #[serde(default)]
+    pub is_prerelease: bool,
     pub download_url: String,
     pub asset_name: String,
     pub size_bytes: u64,
     pub sha256: String,
     pub published_at: String,
     pub release_url: String,
+    #[serde(default)]
+    pub release_notes: String,
     pub error: String,
 }
 
@@ -66,22 +70,50 @@ struct GhRelease {
     #[serde(default)]
     published_at: Option<String>,
     #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
     assets: Vec<GhAsset>,
 }
 
-fn parse_ver_parts(v: &str) -> Option<(Vec<u32>, bool)> {
+fn parse_prerelease_rank(pre: &str) -> (u8, Vec<u32>, String) {
+    let low = pre.trim().to_ascii_lowercase();
+    let tier = if low.starts_with("alpha") || low.starts_with('a') {
+        1
+    } else if low.starts_with("beta") || low.starts_with('b') {
+        2
+    } else if low.starts_with("rc") {
+        3
+    } else if low.starts_with("post") {
+        5
+    } else {
+        4
+    };
+    let nums: Vec<u32> = low
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<u32>().ok())
+        .collect();
+    (tier, nums, low)
+}
+
+fn parse_ver_parts(v: &str) -> Option<(Vec<u32>, Option<String>)> {
     let clean = v.trim().trim_start_matches(|c| c == 'v' || c == 'V');
-    let is_pre = clean.contains('-');
-    let core = clean.split('-').next().unwrap_or(clean);
+    let (core, pre) = match clean.split_once('-') {
+        Some((c, p)) if !p.trim().is_empty() => (c, Some(p.trim().to_string())),
+        _ => (clean, None),
+    };
     let parts: Option<Vec<u32>> = core.split('.').map(|p| p.parse::<u32>().ok()).collect();
     let vec = parts?;
     if vec.len() < 2 {
         return None;
     }
-    Some((vec, is_pre))
+    Some((vec, pre))
 }
 
-/// Returns true if `latest` is strictly newer than `current` (supports 2, 3, or 4-part versions like 2026.12.13.02).
+/// Returns true if `latest` is strictly newer than `current`
+/// (supports 2/3/4-part versions and prerelease tags such as `0.9.0-rc.4 > 0.9.0-rc.2 > 0.8.1`).
 pub fn is_newer_version(current: &str, latest: &str) -> bool {
     if current.trim().is_empty() {
         return true;
@@ -99,7 +131,27 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
                     return lv > cv;
                 }
             }
-            cpre && !lpre
+            match (cpre, lpre) {
+                (None, None) => false,
+                (Some(_), None) => true,  // stable beats prerelease of same core version
+                (None, Some(_)) => false, // prerelease does not beat stable of same core version
+                (Some(cp), Some(lp)) => {
+                    let (ct, cnums, cs) = parse_prerelease_rank(&cp);
+                    let (lt, lnums, ls) = parse_prerelease_rank(&lp);
+                    if lt != ct {
+                        return lt > ct;
+                    }
+                    let plen = cnums.len().max(lnums.len());
+                    for i in 0..plen {
+                        let cv = *cnums.get(i).unwrap_or(&0);
+                        let lv = *lnums.get(i).unwrap_or(&0);
+                        if lv != cv {
+                            return lv > cv;
+                        }
+                    }
+                    ls > cs
+                }
+            }
         }
         _ => false,
     }
@@ -190,10 +242,122 @@ fn github_release_via_redirect(
     Ok((version, dl_url, asset_name, 0, sha, final_url))
 }
 
+fn pick_port_asset<'a>(
+    port_id: &str,
+    rel: &'a GhRelease,
+    dagorhir_variant: &str,
+) -> Option<&'a GhAsset> {
+    match port_id {
+        "vodka" => rel.assets.iter().find(|a| a.name == "vodka-win64.zip"),
+        "gimzzy" => rel
+            .assets
+            .iter()
+            .find(|a| a.name.starts_with("GimzzyLarpV") && a.name.ends_with(".zip")),
+        "darner" => rel
+            .assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case("darner.exe"))
+            .or_else(|| {
+                rel.assets.iter().find(|a| {
+                    let low = a.name.to_ascii_lowercase();
+                    low.contains("darner") && low.ends_with(".zip") && !low.contains("source")
+                })
+            }),
+        "dagorhir" => {
+            let target_suffix = format!("-{}.zip", dagorhir_variant).to_ascii_lowercase();
+            rel.assets
+                .iter()
+                .find(|a| {
+                    let low = a.name.to_ascii_lowercase();
+                    low.starts_with("dagorhir-") && low.ends_with(&target_suffix)
+                })
+                .or_else(|| {
+                    rel.assets.iter().find(|a| {
+                        let low = a.name.to_ascii_lowercase();
+                        low.starts_with("dagorhir-") && low.ends_with("-universal.zip")
+                    })
+                })
+        }
+        _ => rel
+            .assets
+            .iter()
+            .find(|a| a.name.starts_with("larp-v") && a.name.ends_with("-windows-FULL.zip")),
+    }
+}
+
+fn select_best_release(
+    agent: &ureq::Agent,
+    releases: Vec<GhRelease>,
+    port_id: &str,
+    dagorhir_variant: &str,
+    include_prereleases: bool,
+) -> Result<(String, String, String, u64, String, String, String, bool, String), String> {
+    let mut best: Option<(&GhRelease, &GhAsset, String)> = None;
+    for rel in &releases {
+        if rel.draft {
+            continue;
+        }
+        if rel.prerelease && !include_prereleases {
+            continue;
+        }
+        let Some(asset) = pick_port_asset(port_id, rel, dagorhir_variant) else {
+            continue;
+        };
+        let ver = rel
+            .tag_name
+            .trim_start_matches(|c| c == 'v' || c == 'V')
+            .to_string();
+        let take = match &best {
+            None => true,
+            Some((_, _, best_ver)) => is_newer_version(best_ver, &ver),
+        };
+        if take {
+            best = Some((rel, asset, ver));
+        }
+    }
+
+    let (rel, asset, ver) =
+        best.ok_or_else(|| "No portable Windows package found in recent releases.".to_string())?;
+
+    let mut sha = asset
+        .digest
+        .as_deref()
+        .unwrap_or("")
+        .trim_start_matches("sha256:")
+        .to_string();
+    if sha.is_empty() {
+        if let Some(sums) = rel
+            .assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
+        {
+            sha = fetch_sha256_from_sums_url(agent, &sums.browser_download_url, &asset.name);
+        }
+    }
+    if sha.is_empty() {
+        if let Some(body) = &rel.body {
+            sha = extract_sha_from_body(body, &asset.name);
+        }
+    }
+
+    Ok((
+        ver,
+        asset.browser_download_url.clone(),
+        asset.name.clone(),
+        asset.size,
+        sha,
+        rel.published_at.clone().unwrap_or_default(),
+        rel.html_url.clone(),
+        rel.prerelease,
+        rel.body.clone().unwrap_or_default(),
+    ))
+}
+
 pub fn check_port_update(
     port_id: &str,
     installed_version: &str,
     is_installed: bool,
+    include_prereleases: bool,
 ) -> PortUpdateInfo {
     let mut info = PortUpdateInfo {
         port_id: port_id.to_string(),
@@ -201,168 +365,117 @@ pub fn check_port_update(
         latest_version: String::new(),
         has_update: false,
         is_installed,
+        is_prerelease: false,
         download_url: String::new(),
         asset_name: String::new(),
         size_bytes: 0,
         sha256: String::new(),
         published_at: String::new(),
         release_url: String::new(),
+        release_notes: String::new(),
         error: String::new(),
     };
 
     let agent = http_agent();
 
-    let result: Result<(String, String, String, u64, String, String, String), String> = match port_id {
-        "gimzzy" => {
-            let api = "https://git.gtahub.st/api/v1/repos/gimzzy/GimzzyLarp/releases/latest";
-            agent
-                .get(api)
-                .call()
-                .map_err(|e| format!("GIMZZY API error: {}", e))
-                .and_then(|r| {
-                    r.into_json::<GhRelease>()
-                        .map_err(|e| format!("GIMZZY JSON error: {}", e))
-                })
-                .and_then(|rel| {
-                    let asset = rel
-                        .assets
-                        .iter()
-                        .find(|a| {
-                            a.name.starts_with("GimzzyLarpV") && a.name.ends_with(".zip")
+    let result: Result<(String, String, String, u64, String, String, String, bool, String), String> =
+        match port_id {
+            "gimzzy" => {
+                let api = "https://git.gtahub.st/api/v1/repos/gimzzy/GimzzyLarp/releases?limit=10";
+                agent
+                    .get(api)
+                    .call()
+                    .map_err(|e| format!("GIMZZY API error: {}", e))
+                    .and_then(|r| {
+                        r.into_json::<Vec<GhRelease>>()
+                            .map_err(|e| format!("GIMZZY JSON error: {}", e))
+                    })
+                    .and_then(|rels| {
+                        select_best_release(&agent, rels, port_id, "", include_prereleases)
+                    })
+            }
+            "vodka" | "darner" | "dagorhir" | "cnf" => {
+                let slug = match port_id {
+                    "vodka" => "skuza-oss/vodka",
+                    "darner" => "tyr0nsur/Darner",
+                    "dagorhir" => "dagorhir-larpiest/dagorhir",
+                    _ => "larpcity/larp",
+                };
+                let dagorhir_variant = if port_id == "dagorhir" {
+                    detect_cpu_info().dagorhir_variant
+                } else {
+                    String::new()
+                };
+                // Use /releases?per_page=10 so RC/prereleases (e.g. VODKA v0.9.0-rc.4) are detected!
+                let api = format!("https://api.github.com/repos/{}/releases?per_page=10", slug);
+                let primary = agent
+                    .get(&api)
+                    .set("Accept", "application/vnd.github+json")
+                    .call()
+                    .map_err(|e| format!("GitHub API error: {}", e))
+                    .and_then(|r| {
+                        r.into_json::<Vec<GhRelease>>()
+                            .map_err(|e| format!("GitHub JSON error: {}", e))
+                    })
+                    .and_then(|rels| {
+                        select_best_release(
+                            &agent,
+                            rels,
+                            port_id,
+                            &dagorhir_variant,
+                            include_prereleases,
+                        )
+                    });
+
+                // For VODKA: fall back to official Gitea mirror (git.gtahub.st/skuza/vodka) if GitHub is rate-limited!
+                let with_mirror = if port_id == "vodka" && primary.is_err() {
+                    let mirror_api =
+                        "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases?limit=10";
+                    agent
+                        .get(mirror_api)
+                        .call()
+                        .map_err(|e| format!("VODKA mirror error: {}", e))
+                        .and_then(|r| {
+                            r.into_json::<Vec<GhRelease>>()
+                                .map_err(|e| format!("VODKA mirror JSON error: {}", e))
                         })
-                        .ok_or_else(|| "No Windows ZIP asset found in GIMZZY release.".to_string())?;
-                    let ver = rel
-                        .tag_name
-                        .trim_start_matches(|c| c == 'v' || c == 'V')
-                        .to_string();
-                    let mut sha = asset
-                        .digest
-                        .as_deref()
-                        .unwrap_or("")
-                        .trim_start_matches("sha256:")
-                        .to_string();
-                    if sha.is_empty() {
-                        if let Some(body) = &rel.body {
-                            sha = extract_sha_from_body(body, &asset.name);
-                        }
-                    }
-                    Ok((
-                        ver,
-                        asset.browser_download_url.clone(),
-                        asset.name.clone(),
-                        asset.size,
-                        sha,
-                        rel.published_at.unwrap_or_default(),
-                        rel.html_url,
-                    ))
-                })
-        }
-        "vodka" | "darner" | "dagorhir" | "cnf" => {
-            let slug = match port_id {
-                "vodka" => "skuza-oss/vodka",
-                "darner" => "tyr0nsur/Darner",
-                "dagorhir" => "dagorhir-larpiest/dagorhir",
-                _ => "larpcity/larp",
-            };
-            let dagorhir_variant = if port_id == "dagorhir" {
-                detect_cpu_info().dagorhir_variant
-            } else {
-                String::new()
-            };
-            let api = format!("https://api.github.com/repos/{}/releases/latest", slug);
-            let primary = agent
-                .get(&api)
-                .set("Accept", "application/vnd.github+json")
-                .call()
-                .map_err(|e| format!("GitHub API error: {}", e))
-                .and_then(|r| {
-                    r.into_json::<GhRelease>()
-                        .map_err(|e| format!("GitHub JSON error: {}", e))
-                })
-                .and_then(|rel| {
-                    let asset = match port_id {
-                        "vodka" => rel.assets.iter().find(|a| a.name == "vodka-win64.zip"),
-                        "darner" => rel
-                            .assets
-                            .iter()
-                            .find(|a| a.name.eq_ignore_ascii_case("darner.exe"))
-                            .or_else(|| {
-                                rel.assets.iter().find(|a| {
-                                    let low = a.name.to_ascii_lowercase();
-                                    low.contains("darner") && low.ends_with(".zip") && !low.contains("source")
-                                })
-                            }),
-                        "dagorhir" => {
-                            let target_suffix = format!("-{}.zip", dagorhir_variant).to_ascii_lowercase();
-                            rel.assets
-                                .iter()
-                                .find(|a| {
-                                    let low = a.name.to_ascii_lowercase();
-                                    low.starts_with("dagorhir-") && low.ends_with(&target_suffix)
-                                })
-                                .or_else(|| {
-                                    rel.assets.iter().find(|a| {
-                                        let low = a.name.to_ascii_lowercase();
-                                        low.starts_with("dagorhir-") && low.ends_with("-universal.zip")
-                                    })
-                                })
-                        }
-                        _ => rel.assets.iter().find(|a| {
-                            a.name.starts_with("larp-v") && a.name.ends_with("-windows-FULL.zip")
-                        }),
-                    }
-                    .ok_or_else(|| "No portable Windows package found in release.".to_string())?;
-
-                    let ver = rel
-                        .tag_name
-                        .trim_start_matches(|c| c == 'v' || c == 'V')
-                        .to_string();
-                    let mut sha = asset
-                        .digest
-                        .as_deref()
-                        .unwrap_or("")
-                        .trim_start_matches("sha256:")
-                        .to_string();
-                    if sha.is_empty() {
-                        if let Some(sums) = rel
-                            .assets
-                            .iter()
-                            .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
-                        {
-                            sha = fetch_sha256_from_sums_url(
+                        .and_then(|rels| {
+                            select_best_release(
                                 &agent,
-                                &sums.browser_download_url,
-                                &asset.name,
-                            );
-                        }
-                    }
-                    if sha.is_empty() {
-                        if let Some(body) = &rel.body {
-                            sha = extract_sha_from_body(body, &asset.name);
-                        }
-                    }
-                    Ok((
-                        ver,
-                        asset.browser_download_url.clone(),
-                        asset.name.clone(),
-                        asset.size,
-                        sha,
-                        rel.published_at.unwrap_or_default(),
-                        rel.html_url,
-                    ))
-                });
+                                rels,
+                                port_id,
+                                &dagorhir_variant,
+                                include_prereleases,
+                            )
+                        })
+                        .or(primary)
+                } else {
+                    primary
+                };
 
-            primary.or_else(|_| {
-                github_release_via_redirect(&agent, slug, port_id).map(
-                    |(ver, url, name, sz, sha, rurl)| (ver, url, name, sz, sha, String::new(), rurl),
-                )
-            })
-        }
-        _ => Err("Unknown port id".to_string()),
-    };
+                with_mirror.or_else(|_| {
+                    github_release_via_redirect(&agent, slug, port_id).map(
+                        |(ver, url, name, sz, sha, rurl)| {
+                            (
+                                ver,
+                                url,
+                                name,
+                                sz,
+                                sha,
+                                String::new(),
+                                rurl,
+                                false,
+                                String::new(),
+                            )
+                        },
+                    )
+                })
+            }
+            _ => Err("Unknown port id".to_string()),
+        };
 
     match result {
-        Ok((ver, dl_url, name, sz, sha, pub_at, rel_url)) => {
+        Ok((ver, dl_url, name, sz, sha, pub_at, rel_url, is_pre, notes)) => {
             info.latest_version = ver.clone();
             info.download_url = dl_url;
             info.asset_name = name;
@@ -370,6 +483,8 @@ pub fn check_port_update(
             info.sha256 = sha;
             info.published_at = pub_at;
             info.release_url = rel_url;
+            info.is_prerelease = is_pre;
+            info.release_notes = notes;
             info.has_update = is_installed && is_newer_version(installed_version, &ver);
         }
         Err(e) => {
@@ -504,6 +619,7 @@ pub fn install_or_update_port<F>(
     port_id: &str,
     profile: &mut PortProfile,
     game_exe: &str,
+    include_prereleases: bool,
     mut on_progress: F,
 ) -> Result<String, String>
 where
@@ -516,7 +632,7 @@ where
 
     on_progress("Checking latest release...", 5);
     let is_installed = !profile.root.is_empty() && find_port(Path::new(&profile.root), port_id).is_some();
-    let release = check_port_update(port_id, &profile.version, is_installed);
+    let release = check_port_update(port_id, &profile.version, is_installed, include_prereleases);
     if !release.error.is_empty() {
         return Err(release.error);
     }
@@ -1168,5 +1284,22 @@ where
             "{} bundles its own runtimes. Use 'Update port' to reinstall cleanly.",
             port_display_name(port_id)
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_newer_version;
+
+    #[test]
+    fn compares_semver_and_rc_prereleases_properly() {
+        assert!(is_newer_version("0.8.1", "0.9.0-rc.4"));
+        assert!(is_newer_version("0.9.0-rc.2", "0.9.0-rc.4"));
+        assert!(is_newer_version("0.9.0-rc.4", "0.9.0"));
+        assert!(!is_newer_version("0.9.0-rc.4", "0.9.0-rc.4"));
+        assert!(!is_newer_version("0.9.0", "0.9.0-rc.4"));
+        assert!(!is_newer_version("0.9.0-rc.4", "0.8.1"));
+        assert!(is_newer_version("2026.12.13.01", "2026.12.13.02"));
+        assert!(is_newer_version("0.4", "0.4.1"));
     }
 }

@@ -36,10 +36,8 @@ use tao::window::{Icon, WindowBuilder};
 use wry::http::{header::CONTENT_TYPE, Response};
 use wry::{WebContext, WebViewBuilder};
 
-// Embedded UI & Nano Banana visual assets
-const INDEX_HTML: &[u8] = include_bytes!("../ui/index.html");
-const STYLES_CSS: &[u8] = include_bytes!("../ui/styles.css");
-const APP_JS: &[u8] = include_bytes!("../ui/app.js");
+// Embedded React + Tailwind single-file UI & Nano Banana visual assets
+const INDEX_HTML: &[u8] = include_bytes!("../frontend/dist/index.html");
 const ASSET_HERO: &[u8] = include_bytes!("../assets/hero.jpg");
 const ASSET_ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ASSET_ICON_RGBA: &[u8] = include_bytes!("../assets/icon64.rgba");
@@ -52,6 +50,9 @@ const ASSET_BADGE_CNF: &[u8] = include_bytes!("../assets/badge_cnf.jpg");
 #[derive(Debug)]
 enum UserEvent {
     EvalJs(String),
+    DragWindow,
+    MinimizeWindow,
+    ToggleMaximizeWindow,
     QuitApp,
 }
 
@@ -486,6 +487,9 @@ fn handle_ipc_request(
             }
             "check_all_port_updates" => {
                 let snapshot = state_arc.lock().unwrap().clone();
+                let include_pre = payload["include_prereleases"]
+                    .as_bool()
+                    .unwrap_or(snapshot.include_prereleases);
                 let mut handles = Vec::new();
                 for pid in PORT_ORDER {
                     let p = snapshot.profile(pid).clone();
@@ -494,7 +498,7 @@ fn handle_ipc_request(
                     let proxy_c = proxy.clone();
                     let pid_str = pid.to_string();
                     handles.push(std::thread::spawn(move || {
-                        let res = updater::check_port_update(&pid_str, &ver, installed);
+                        let res = updater::check_port_update(&pid_str, &ver, installed, include_pre);
                         emit_event(&proxy_c, "port_update_result", json!(res));
                         res
                     }));
@@ -509,9 +513,13 @@ fn handle_ipc_request(
             }
             "update_port" => {
                 let port_id = payload["port_id"].as_str().unwrap_or("vodka").to_string();
-                let (mut profile, game_exe) = {
+                let (mut profile, game_exe, include_pre) = {
                     let st = state_arc.lock().unwrap();
-                    (st.profile(&port_id).clone(), st.game.clone())
+                    (
+                        st.profile(&port_id).clone(),
+                        st.game.clone(),
+                        st.include_prereleases,
+                    )
                 };
                 let proxy_p = proxy.clone();
                 let pid_p = port_id.clone();
@@ -519,6 +527,7 @@ fn handle_ipc_request(
                     &port_id,
                     &mut profile,
                     &game_exe,
+                    include_pre,
                     move |step, pct| {
                         emit_event(
                             &proxy_p,
@@ -820,6 +829,40 @@ fn handle_ipc_request(
                 open_url_in_browser(url)?;
                 Ok(json!({ "opened": true }))
             }
+            "read_latest_log" => {
+                let port_id = payload["port_id"].as_str().unwrap_or("vodka");
+                let lp = errors::latest_log_path(port_id);
+                if !lp.is_file() {
+                    Ok(json!({ "exists": false, "path": lp.to_string_lossy(), "content": "" }))
+                } else {
+                    let raw = std::fs::read_to_string(&lp).unwrap_or_default();
+                    let clean = errors::strip_ansi(&raw);
+                    let lines: Vec<&str> = clean.lines().collect();
+                    let start = lines.len().saturating_sub(250);
+                    Ok(json!({
+                        "exists": true,
+                        "path": lp.to_string_lossy(),
+                        "total_lines": lines.len(),
+                        "content": lines[start..].join("\n"),
+                    }))
+                }
+            }
+            "window_drag" => {
+                let _ = proxy.send_event(UserEvent::DragWindow);
+                Ok(json!({ "ok": true }))
+            }
+            "window_minimize" => {
+                let _ = proxy.send_event(UserEvent::MinimizeWindow);
+                Ok(json!({ "ok": true }))
+            }
+            "window_toggle_maximize" => {
+                let _ = proxy.send_event(UserEvent::ToggleMaximizeWindow);
+                Ok(json!({ "ok": true }))
+            }
+            "window_close" => {
+                let _ = proxy.send_event(UserEvent::QuitApp);
+                Ok(json!({ "ok": true }))
+            }
             "detect_monitors" => Ok(json!(detect_monitors())),
             _ => Err(format!("Unknown IPC command: {}", cmd)),
             }
@@ -891,8 +934,9 @@ fn main() {
 
     let mut wb = WindowBuilder::new()
         .with_title("Vice Ports")
-        .with_inner_size(LogicalSize::new(1220.0, 810.0))
-        .with_min_inner_size(LogicalSize::new(960.0, 660.0))
+        .with_decorations(false)
+        .with_inner_size(LogicalSize::new(1240.0, 820.0))
+        .with_min_inner_size(LogicalSize::new(980.0, 660.0))
         .with_resizable(true);
     if let Some(icon) = load_window_icon() {
         wb = wb.with_window_icon(Some(icon));
@@ -927,8 +971,6 @@ fn main() {
             let path = request.uri().path();
             let (mime, body): (&str, &'static [u8]) = match path {
                 "/" | "/index.html" => ("text/html; charset=utf-8", INDEX_HTML),
-                "/styles.css" => ("text/css; charset=utf-8", STYLES_CSS),
-                "/app.js" => ("application/javascript; charset=utf-8", APP_JS),
                 "/assets/hero.jpg" => ("image/jpeg", ASSET_HERO),
                 "/assets/icon.png" => ("image/png", ASSET_ICON_PNG),
                 "/assets/badge_vodka.jpg" => ("image/jpeg", ASSET_BADGE_VODKA),
@@ -963,6 +1005,15 @@ fn main() {
             }
             Event::UserEvent(UserEvent::EvalJs(script)) => {
                 let _ = webview.evaluate_script(&script);
+            }
+            Event::UserEvent(UserEvent::DragWindow) => {
+                let _ = window.drag_window();
+            }
+            Event::UserEvent(UserEvent::MinimizeWindow) => {
+                window.set_minimized(true);
+            }
+            Event::UserEvent(UserEvent::ToggleMaximizeWindow) => {
+                window.set_maximized(!window.is_maximized());
             }
             Event::UserEvent(UserEvent::QuitApp) => {
                 *control_flow = ControlFlow::Exit;
