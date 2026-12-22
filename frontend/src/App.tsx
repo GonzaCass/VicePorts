@@ -77,6 +77,10 @@ export default function App() {
   stateRef.current = state;
   const langRef = useRef<Lang>(lang);
   langRef.current = lang;
+  const launcherUpdateRef = useRef<LauncherUpdateInfo | null>(null);
+  launcherUpdateRef.current = launcherUpdate;
+  const bootedOnceRef = useRef(false);
+  const notifiedKeysRef = useRef<Set<string>>(new Set());
 
   const t = useCallback(
     (k: string) => I18N[lang]?.[k] ?? I18N.en[k] ?? k,
@@ -95,7 +99,7 @@ export default function App() {
 
   const triggerLauncherUpdate = useCallback(
     async (luOverride?: LauncherUpdateInfo | null) => {
-      const lu = luOverride ?? launcherUpdate;
+      const lu = luOverride ?? launcherUpdateRef.current;
       if (!lu || !lu.download_url) return;
       try {
         setBusy(true);
@@ -128,7 +132,7 @@ export default function App() {
         toast.error(String((err as Error)?.message || err));
       }
     },
-    [launcherUpdate]
+    []
   );
 
   const checkAllUpdates = useCallback(
@@ -161,18 +165,28 @@ export default function App() {
         const info = data as PortUpdateInfo;
         setPortUpdates((prev) => ({ ...prev, [info.port_id]: info }));
         if (info.has_update && info.latest_version) {
-          toast.info(
-            `${PORT_NAMES[info.port_id]} v${info.latest_version}${info.is_prerelease ? " (RC)" : ""}`,
-            { description: I18N[langRef.current].updateAvailable }
-          );
+          const notifyKey = `port:${info.port_id}:${info.latest_version}`;
+          if (!notifiedKeysRef.current.has(notifyKey)) {
+            notifiedKeysRef.current.add(notifyKey);
+            toast.info(
+              `${PORT_NAMES[info.port_id]} v${info.latest_version}${info.is_prerelease ? " (RC)" : ""}`,
+              { id: notifyKey, description: I18N[langRef.current].updateAvailable }
+            );
+          }
         }
       } else if (kind === "launcher_update_result") {
         const info = data as LauncherUpdateInfo;
         setLauncherUpdate(info);
-        if (info.has_update) {
-          toast.info(`Vice Ports v${info.latest_version}`, {
-            description: I18N[langRef.current].launcherUpdateReady,
-          });
+        launcherUpdateRef.current = info;
+        if (info.has_update && info.latest_version) {
+          const notifyKey = `launcher:${info.latest_version}`;
+          if (!notifiedKeysRef.current.has(notifyKey)) {
+            notifiedKeysRef.current.add(notifyKey);
+            toast.info(`Vice Ports v${info.latest_version}`, {
+              id: notifyKey,
+              description: I18N[langRef.current].launcherUpdateReady,
+            });
+          }
         }
       } else if (kind === "setup_status") {
         setProgress({ message: data.message || "", percent: 50 });
@@ -198,8 +212,10 @@ export default function App() {
     });
   }, []);
 
-  // Boot & Theme init
+  // Boot & Theme init (runs strictly ONCE per window lifetime!)
   useEffect(() => {
+    if (bootedOnceRef.current) return;
+    bootedOnceRef.current = true;
     let mounted = true;
     (async () => {
       try {
@@ -244,6 +260,7 @@ export default function App() {
         if (params.get("auto_update") === "1") {
           const lu = await invoke<LauncherUpdateInfo>("check_launcher_update");
           setLauncherUpdate(lu);
+          launcherUpdateRef.current = lu;
           if (lu?.has_update && lu.download_url) {
             triggerLauncherUpdate(lu);
           }
@@ -265,7 +282,7 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, [triggerLauncherUpdate]);
+  }, []);
 
   if (!booted || !state) {
     return (

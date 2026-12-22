@@ -913,13 +913,21 @@ fn main() {
     let _mutex_handle = match acquire_single_instance_mutex(auto_update) {
         Some(h) => h,
         None => {
+            // Focus the already-open Vice Ports window instead of popping up an intrusive MessageBox
             unsafe {
-                use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+                #[link(name = "user32")]
+                extern "system" {
+                    fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> isize;
+                    fn ShowWindow(hwnd: isize, n_cmd_show: i32) -> i32;
+                    fn SetForegroundWindow(hwnd: isize) -> i32;
+                }
+                const SW_RESTORE: i32 = 9;
                 let title: Vec<u16> = "Vice Ports\0".encode_utf16().collect();
-                let msg: Vec<u16> = "Vice Ports ya está abierto / Vice Ports is already running.\0"
-                    .encode_utf16()
-                    .collect();
-                MessageBoxW(std::ptr::null_mut(), msg.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION);
+                let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+                if hwnd != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                    SetForegroundWindow(hwnd);
+                }
             }
             return;
         }
