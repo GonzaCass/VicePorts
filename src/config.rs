@@ -3,14 +3,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "3.1.0";
+pub const APP_VERSION: &str = "3.2.0";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
-pub const PORT_ORDER: [&str; 6] = ["vodka", "hustler", "darner", "dagorhir", "gimzzy", "cnf"];
+pub const PORT_ORDER: [&str; 7] = ["vodka", "lmb", "hustler", "darner", "dagorhir", "gimzzy", "cnf"];
 
 pub fn port_display_name(id: &str) -> &'static str {
     match id {
         "vodka" => "VODKA",
         "hustler" => "JiangChe Hustler",
+        "lmb" => "Larp More Better",
         "darner" => "DARNER",
         "dagorhir" => "DAGORHIR",
         "gimzzy" => "GIMZZY",
@@ -224,6 +225,8 @@ pub struct LauncherState {
     pub vodka: PortProfile,
     #[serde(default)]
     pub hustler: PortProfile,
+    #[serde(default)]
+    pub lmb: PortProfile,
     #[serde(rename = "darner", default)]
     pub darner: PortProfile,
     #[serde(rename = "dagorhir", default)]
@@ -261,6 +264,7 @@ impl Default for LauncherState {
             selected: default_selected(),
             vodka: PortProfile::default(),
             hustler: PortProfile::default(),
+            lmb: PortProfile::default(),
             darner: PortProfile::default(),
             dagorhir: PortProfile::default(),
             gimzzy: PortProfile::default(),
@@ -284,6 +288,7 @@ impl LauncherState {
         match id {
             "vodka" => &self.vodka,
             "hustler" => &self.hustler,
+            "lmb" => &self.lmb,
             "darner" => &self.darner,
             "dagorhir" => &self.dagorhir,
             "gimzzy" => &self.gimzzy,
@@ -295,6 +300,7 @@ impl LauncherState {
         match id {
             "vodka" => &mut self.vodka,
             "hustler" => &mut self.hustler,
+            "lmb" => &mut self.lmb,
             "darner" => &mut self.darner,
             "dagorhir" => &mut self.dagorhir,
             "gimzzy" => &mut self.gimzzy,
@@ -348,6 +354,7 @@ pub fn get_port_exe(id: &str, root: &str) -> PathBuf {
     match id {
         "vodka" => p.join("vodka.exe"),
         "hustler" => p.join("JiangChe-Hustler.exe"),
+        "lmb" => p.join("larp-launcher.exe"),
         "darner" => {
             if p.join("darner.exe").is_file() {
                 p.join("darner.exe")
@@ -368,6 +375,23 @@ pub fn get_port_exe(id: &str, root: &str) -> PathBuf {
         }
         _ => p.join("bin").join("larp.exe"),
     }
+}
+
+pub fn uses_native_launcher(id: &str) -> bool {
+    matches!(id, "hustler" | "lmb")
+}
+
+fn lmb_metadata(root: &Path) -> Option<serde_json::Value> {
+    if !root.join("larp-launcher.exe").is_file() || !root.join("bin").join("larp.exe").is_file() {
+        return None;
+    }
+    let metadata = fs::read_to_string(root.join("bin").join("version.json")).ok()?;
+    let metadata: serde_json::Value = serde_json::from_str(&metadata).ok()?;
+    let release_api = metadata["release_api"].as_str()?;
+    if !release_api.contains("/repos/larp-more-better/larp-more-better/releases") {
+        return None;
+    }
+    Some(metadata)
 }
 
 pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
@@ -418,6 +442,11 @@ pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
                     return Some(candidate);
                 }
             }
+            "lmb" => {
+                if lmb_metadata(&candidate).is_some() {
+                    return Some(candidate);
+                }
+            }
             "dagorhir" => {
                 let root_larp = candidate.join("larp.exe").is_file();
                 let bin_larp = candidate.join("bin").join("larp.exe").is_file();
@@ -429,6 +458,7 @@ pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
             }
             _ => {
                 if candidate.join("JiangChe-Hustler.exe").is_file()
+                    || lmb_metadata(&candidate).is_some()
                     || !candidate.join("bin").join("larp.exe").is_file()
                 {
                     continue;
@@ -534,6 +564,11 @@ fn extract_semver_from_str(s: &str, allow_two_part: bool) -> Option<String> {
 }
 
 pub fn get_port_version(id: &str, root: &Path) -> String {
+    if id == "lmb" {
+        return lmb_metadata(root)
+            .and_then(|m| m["version"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+    }
     let root_str = root.to_string_lossy();
     if id == "hustler" {
         return root.file_name().and_then(|name| name.to_str())
@@ -582,7 +617,7 @@ pub fn set_port_folder(profile: &mut PortProfile, id: &str, root: &Path) {
     profile.root = root_clean.to_string_lossy().to_string();
     profile.version = get_port_version(id, &root_clean);
 
-    if id == "hustler" {
+    if uses_native_launcher(id) {
         return;
     }
     let mut data = root_clean.join("data");
@@ -723,7 +758,7 @@ pub fn load_state() -> LauncherState {
             set_port_folder(p, id, &root);
             p.version = ver;
             p.install_base = install.to_string_lossy().to_string();
-            if id != "hustler" {
+            if !uses_native_launcher(id) {
                 p.data = install.join("Data").join(id).to_string_lossy().to_string();
             }
             continue;

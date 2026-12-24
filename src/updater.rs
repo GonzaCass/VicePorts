@@ -1,7 +1,7 @@
 use crate::config::{
     detect_cpu_info, find_installed_package, find_port, get_adjacent_install_base, get_port_exe,
     port_display_name, root_state_dir, strip_verbatim_prefix, PortProfile, APP_VERSION,
-    LAUNCHER_REPO,
+    LAUNCHER_REPO, uses_native_launcher,
 };
 use crate::launcher::{assert_no_game_running, enable_firewall_block, test_port_files};
 use serde::{Deserialize, Serialize};
@@ -240,6 +240,8 @@ fn github_release_via_redirect(
     Ok((version, dl_url, asset_name, 0, sha, final_url))
 }
 
+const LMB_REPO: &str = "larp-more-better/larp-more-better";
+const LMB_MIRROR: &str = "github/larp-more-better--larp-more-better";
 const HUSTLER_REPO: &str = "NanJiangZhe/JiangChe-Hustler";
 const GTA_HUB: &str = "https://git.gtahub.st";
 
@@ -252,6 +254,11 @@ fn pick_port_asset<'a>(
         "vodka" => rel.assets.iter().find(|a| a.name == "vodka-win64.zip"),
         "hustler" => {
             let name = format!("JiangChe-Hustler-{}-win64.zip", rel.tag_name);
+            rel.assets.iter().find(|a| a.name == name && a.size > 0)
+        }
+        "lmb" => {
+            let version = rel.tag_name.strip_prefix('v')?;
+            let name = format!("LarpMoreBetter-{version}.zip");
             rel.assets.iter().find(|a| a.name == name && a.size > 0)
         }
         "gimzzy" => rel
@@ -324,18 +331,24 @@ fn select_best_release(
     let (rel, asset, ver) =
         best.ok_or_else(|| "No portable Windows package found in recent releases.".to_string())?;
 
-    let hustler_base = if port_id == "hustler" {
+    let verified_base = if uses_native_launcher(port_id) {
         let tag = &rel.tag_name;
         if !tag.starts_with('v')
             || !tag.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
         {
-            return Err("Invalid Hustler release tag.".to_string());
+            return Err("Invalid port release tag.".to_string());
         }
-        let base = format!("{GTA_HUB}/{HUSTLER_REPO}/releases/download/{tag}");
-        if asset.browser_download_url != format!("{base}/{}", asset.name) {
-            return Err("Unexpected Hustler package URL.".to_string());
-        }
-        Some(base)
+        let bases = if port_id == "hustler" {
+            vec![format!("{GTA_HUB}/{HUSTLER_REPO}/releases/download/{tag}")]
+        } else {
+            vec![
+                format!("https://github.com/{LMB_REPO}/releases/download/{tag}"),
+                format!("{GTA_HUB}/{LMB_MIRROR}/releases/download/{tag}"),
+            ]
+        };
+        Some(bases.into_iter()
+            .find(|base| asset.browser_download_url == format!("{base}/{}", asset.name))
+            .ok_or_else(|| "Unexpected port package URL.".to_string())?)
     } else {
         None
     };
@@ -352,8 +365,13 @@ fn select_best_release(
             .iter()
             .find(|a| {
                 let plain = a.name.eq_ignore_ascii_case("SHA256SUMS.txt");
-                if let Some(base) = &hustler_base {
-                    (plain || a.name == format!("SHA256SUMS-{}.txt", rel.tag_name))
+                if let Some(base) = &verified_base {
+                    let named = if port_id == "lmb" {
+                        a.name == format!("LarpMoreBetter-{ver}.SHA256SUMS.txt")
+                    } else {
+                        a.name == format!("SHA256SUMS-{}.txt", rel.tag_name)
+                    };
+                    (plain || named)
                         && a.browser_download_url == format!("{base}/{}", a.name)
                 } else {
                     plain
@@ -369,10 +387,10 @@ fn select_best_release(
         }
     }
 
-    if hustler_base.is_some()
+    if verified_base.is_some()
         && (sha.len() != 64 || !sha.bytes().all(|c| c.is_ascii_hexdigit()))
     {
-        return Err("Hustler did not publish a valid SHA-256 for this package.".to_string());
+        return Err("The port release is missing a valid SHA-256 for this package.".to_string());
     }
 
     Ok((
@@ -434,9 +452,10 @@ pub fn check_port_update(
                         select_best_release(&agent, rels, port_id, "", include_prereleases)
                     })
             }
-            "darner" | "dagorhir" | "cnf" => {
+            "darner" | "dagorhir" | "cnf" | "lmb" => {
                 let slug = match port_id {
                     "darner" => "tyr0nsur/Darner",
+                    "lmb" => LMB_REPO,
                     "dagorhir" => "dagorhir-larpiest/dagorhir",
                     _ => "larpcity/larp",
                 };
@@ -466,7 +485,15 @@ pub fn check_port_update(
                         )
                     });
 
-                primary.or_else(|_| {
+                primary.or_else(|err| {
+                    if port_id == "lmb" {
+                        let api = format!("{GTA_HUB}/api/v1/repos/{LMB_MIRROR}/releases?limit=10");
+                        return agent.get(&api).call()
+                            .map_err(|e| format!("{err}; GTA HUB: {e}"))?
+                            .into_json::<Vec<GhRelease>>()
+                            .map_err(|e| format!("LMB mirror release data error: {e}"))
+                            .and_then(|rels| select_best_release(&agent, rels, port_id, "", include_prereleases));
+                    }
                     github_release_via_redirect(&agent, slug, port_id).map(
                         |(ver, url, name, sz, sha, rurl)| {
                             (
@@ -827,10 +854,10 @@ where
         copy_dir_recursive(Path::new(&profile.data), &target_data)?;
     }
 
-    if port_id != "hustler" && (profile.data.is_empty() || !Path::new(&profile.data).exists()) {
+    if !uses_native_launcher(port_id) && (profile.data.is_empty() || !Path::new(&profile.data).exists()) {
         profile.data = target_data.to_string_lossy().to_string();
     }
-    if port_id != "hustler" && profile.cache.is_empty() {
+    if !uses_native_launcher(port_id) && profile.cache.is_empty() {
         profile.cache = root_state_dir()
             .join("Cache")
             .join(port_id)
@@ -1309,13 +1336,23 @@ mod tests {
     #[test]
     #[ignore = "Downloads the current Hustler release from GTA HUB"]
     fn verifies_and_extracts_live_hustler_package() {
-        let release = check_port_update("hustler", "", false, false);
+        verify_live_package("hustler");
+    }
+
+    #[test]
+    #[ignore = "Downloads the current full LMB release"]
+    fn verifies_and_extracts_live_lmb_package() {
+        verify_live_package("lmb");
+    }
+
+    fn verify_live_package(id: &str) {
+        let release = check_port_update(id, "", false, false);
         assert!(release.error.is_empty(), "{}", release.error);
         assert_eq!(release.sha256.len(), 64);
 
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let work = std::env::temp_dir().join(format!("viceports-hustler-{nonce}"));
+        let work = std::env::temp_dir().join(format!("viceports-{id}-{nonce}"));
         fs::create_dir(&work).unwrap();
         let result = (|| -> Result<(), String> {
             let zip = work.join("download.zip");
@@ -1323,13 +1360,17 @@ mod tests {
                 &release.download_url, &zip, release.size_bytes, |_, _| {},
             )?;
             if size != release.size_bytes || !sha.eq_ignore_ascii_case(&release.sha256) {
-                return Err("The Hustler download did not match the release metadata.".to_string());
+                return Err("The download did not match the release metadata.".to_string());
             }
             let package = work.join("package");
             safe_extract_port_zip(&zip, &package)?;
-            let root = find_installed_package(&package, "hustler")
-                .ok_or_else(|| "Hustler binaries were not detected.".to_string())?;
-            test_port_files("hustler", &root.to_string_lossy())
+            let root = find_installed_package(&package, id)
+                .ok_or_else(|| "The port binaries were not detected.".to_string())?;
+            if id == "lmb" {
+                assert!(crate::config::find_port(&root, "cnf").is_none());
+                assert_eq!(crate::config::get_port_version(id, &root), release.latest_version);
+            }
+            test_port_files(id, &root.to_string_lossy())
         })();
         fs::remove_dir_all(&work).unwrap();
         result.unwrap();

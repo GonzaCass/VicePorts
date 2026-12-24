@@ -1,4 +1,4 @@
-use crate::config::{find_port, get_port_exe, PortProfile};
+use crate::config::{find_port, get_port_exe, uses_native_launcher, PortProfile};
 use crate::controls::{controls_file_path, controls_format};
 use crate::errors::{latest_log_path, logs_dir};
 use crate::ini::write_settings_ini;
@@ -23,6 +23,7 @@ pub fn is_game_running() -> bool {
             || txt.contains("\"darner.exe\"")
             || txt.contains("\"jiangche-hustler.exe\"")
             || txt.contains("\"larp.exe\"")
+            || txt.contains("\"larp-znver5.exe\"")
             || txt.contains("\"game_scarlett_master.exe\"");
     }
     false
@@ -45,7 +46,7 @@ pub fn test_port_files(id: &str, root: &str) -> Result<(), String> {
         return Err("Port executable is missing. Use Download/Update port.".to_string());
     }
     // Darner & Dagorhir manage/bundle or fetch their own runtimes cleanly
-    if matches!(id, "darner" | "dagorhir" | "hustler") {
+    if uses_native_launcher(id) || matches!(id, "darner" | "dagorhir") {
         return Ok(());
     }
     let bin = exe.parent().unwrap_or_else(|| Path::new(root));
@@ -383,15 +384,29 @@ pub fn prepare_and_spawn_port(
         .map_err(|e| format!("Failed to start {}: {}", id, e))
 }
 
-pub fn open_hustler(profile: &PortProfile, game_exe: &str) -> Result<(), String> {
+pub fn open_native_port(id: &str, profile: &PortProfile, game_exe: &str) -> Result<(), String> {
     assert_no_game_running()?;
-    test_port_files("hustler", &profile.root)?;
+    test_port_files(id, &profile.root)?;
     let game = Path::new(game_exe);
     let game_dir = game
         .parent()
         .filter(|_| game.is_file())
         .ok_or_else(|| "Select game_scarlett_master.exe first.".to_string())?;
 
+    match id {
+        "hustler" => seed_hustler_paths(game_dir)?,
+        "lmb" => seed_lmb_path(Path::new(&profile.root), game_dir)?,
+        _ => return Err("Unknown native launcher.".to_string()),
+    }
+
+    Command::new(get_port_exe(id, &profile.root))
+        .current_dir(&profile.root)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open the port launcher: {e}"))
+}
+
+fn seed_hustler_paths(game_dir: &Path) -> Result<(), String> {
     // Seed paths for a fresh native launcher, preserving its existing configuration.
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         let settings_dir = local.join("JiangChe Hustler").join("launcher");
@@ -416,11 +431,27 @@ pub fn open_hustler(profile: &PortProfile, game_exe: &str) -> Result<(), String>
         }
     }
 
-    Command::new(get_port_exe("hustler", &profile.root))
-        .current_dir(&profile.root)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not open the Hustler launcher: {e}"))
+    Ok(())
+}
+
+fn seed_lmb_path(root: &Path, game_dir: &Path) -> Result<(), String> {
+    if root.join("lmb.toml").is_file() {
+        return Ok(());
+    }
+
+    let hint = root.join("game-dir.txt");
+    match OpenOptions::new().write(true).create_new(true).open(&hint) {
+        Ok(mut file) => {
+            if let Err(e) = writeln!(file, "{}", game_dir.display()) {
+                drop(file);
+                let _ = fs::remove_file(hint);
+                return Err(format!("Could not set up the LMB game folder: {e}"));
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(format!("Could not set up the LMB game folder: {e}")),
+    }
+    Ok(())
 }
 
 pub fn open_folder_in_explorer(path: &str) -> Result<(), String> {

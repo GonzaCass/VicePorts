@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Portable GTA VI Xbox-to-PC Port Launcher — Single-file Windows x64 executable</strong><br />
-  <em>Launcher portable para ports de GTA VI (VODKA, JiangChe Hustler, DARNER, DAGORHIR, GIMZZY, CNF / LarpCity) en un único ejecutable para Windows x64</em>
+  <em>Launcher portable para ports de GTA VI (VODKA, Larp More Better, JiangChe Hustler, DARNER, DAGORHIR, GIMZZY, CNF / LarpCity) en un único ejecutable para Windows x64</em>
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 
 ## English
 
-**Vice Ports** is a lightweight, single-file portable launcher written in Rust + WebView2 for managing and launching Xbox Series-to-PC compatibility ports (**VODKA**, **JiangChe Hustler**, **DARNER**, **DAGORHIR**, **GIMZZY**, and **CNF / LarpCity**) right beside your `game_scarlett_master.exe`.
+**Vice Ports** is a lightweight, single-file portable launcher written in Rust + WebView2 for managing and launching Xbox Series-to-PC compatibility ports (**VODKA**, **Larp More Better**, **JiangChe Hustler**, **DARNER**, **DAGORHIR**, **GIMZZY**, and **CNF / LarpCity**) right beside your `game_scarlett_master.exe`.
 
 > **Disclaimer:** Vice Ports contains **no game files, assets, saves, or proprietary SDK binaries**. You must supply your own copy of the game.
 
@@ -45,6 +45,10 @@
 ### JiangChe Hustler
 
 Select **JiangChe Hustler**, then use **Download port** to install the Windows ZIP from [JiangChe Hustler releases](https://git.gtahub.st/NanJiangZhe/JiangChe-Hustler/releases). Follow the package README for first-time setup. Use **Open JiangChe Hustler** to configure and launch the port in its own launcher.
+
+### Larp More Better
+
+Select **Larp More Better** and use **Download port** to fetch the complete Windows ZIP from the [project releases](https://github.com/larp-more-better/larp-more-better/releases). **Open Larp More Better** opens the port's own launcher, where you can configure it or migrate an older install through **Tools → Import Saves & Settings**.
 
 ### Screenshots
 
@@ -98,6 +102,10 @@ cargo build --release
 ### JiangChe Hustler
 
 Selecciona **JiangChe Hustler** y pulsa **Descargar port** para instalar el ZIP de Windows de las [releases de JiangChe Hustler](https://git.gtahub.st/NanJiangZhe/JiangChe-Hustler/releases). Completa la instalación inicial según el README del paquete. Desde **Abrir JiangChe Hustler** puedes configurar y arrancar el port con su propio launcher.
+
+### Larp More Better
+
+Seleccioná **Larp More Better** y pulsá **Descargar port** para obtener el ZIP completo de Windows de las [releases del proyecto](https://github.com/larp-more-better/larp-more-better/releases). **Abrir Larp More Better** abre su propio launcher. Si ya usabas LMB, podés importar las partidas y la configuración de la versión anterior con **Tools → Import Saves & Settings**.
 
 ### Uso
 

@@ -25,7 +25,7 @@ import type {
   PortUpdateInfo,
   SaveSummary,
 } from "@/lib/types";
-import { PORT_BADGES, PORT_NAMES, PORT_ORDER } from "@/lib/types";
+import { PORT_BADGES, PORT_NAMES, PORT_ORDER, usesNativeLauncher } from "@/lib/types";
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle, Input, Select, Switch } from "@/components/ui/primitives";
 import { cn, formatBytes } from "@/lib/utils";
 import { useState } from "react";
@@ -100,7 +100,7 @@ export function PlayPage({
 }: PlayPageProps) {
   const pid = state.Selected;
   const profile = state[pid];
-  const isHustler = pid === "hustler";
+  const useNative = usesNativeLauncher(pid);
   const activeUpd = portUpdates[pid];
   const saves = savesByPort[pid];
 
@@ -198,7 +198,7 @@ export function PlayPage({
           <div className="flex items-center gap-2 flex-wrap">
             <Button size="lg" onClick={onPlay} disabled={!canPlay} className="gap-2 px-6 shadow-md">
               <Play className="w-4 h-4 fill-current" />
-              {isHustler ? t("hustlerOpen") : t("btnPlay")} {PORT_NAMES[pid]}
+              {useNative ? t("openNativePort") : t("btnPlay")} {PORT_NAMES[pid]}
             </Button>
             <Button
               variant="outline"
@@ -295,7 +295,7 @@ export function PlayPage({
                   : "border-border"
               )}
             >
-              {id === "hustler" ? (
+              {usesNativeLauncher(id) ? (
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-primary/10 text-primary">
                   <Zap className="h-5 w-5" aria-hidden="true" />
                 </span>
@@ -343,15 +343,15 @@ export function PlayPage({
         })}
       </div>
 
-      {isHustler && (
+      {useNative && (
         <Card>
           <CardHeader>
-            <CardTitle>{t("hustlerSetupTitle")}</CardTitle>
-            <CardDescription>{t("hustlerSetup")}</CardDescription>
+            <CardTitle>{t(pid === "lmb" ? "lmbSetupTitle" : "hustlerSetupTitle")}</CardTitle>
+            <CardDescription>{t(pid === "lmb" ? "lmbSetup" : "hustlerSetup")}</CardDescription>
           </CardHeader>
         </Card>
       )}
-      <div className={cn("space-y-6", isHustler && "hidden")}>
+      <div className={cn("space-y-6", useNative && "hidden")}>
       {/* Detected Display Bar */}
       {monitors.length > 0 && (
         <Card className="py-3.5 px-4">

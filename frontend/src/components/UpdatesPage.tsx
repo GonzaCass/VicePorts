@@ -19,7 +19,7 @@ import type {
   PortId,
   PortUpdateInfo,
 } from "@/lib/types";
-import { PORT_NAMES, PORT_ORDER } from "@/lib/types";
+import { PORT_NAMES, PORT_ORDER, usesNativeLauncher } from "@/lib/types";
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle, Select, Switch } from "@/components/ui/primitives";
 import { cn, formatBytes } from "@/lib/utils";
 
@@ -289,7 +289,7 @@ export function UpdatesPage({
                             {t("runtimesShort")}
                           </Button>
                         )}
-                        {p.Root && id !== "hustler" && (
+                        {p.Root && !usesNativeLauncher(id) && (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -299,7 +299,7 @@ export function UpdatesPage({
                             {t("nvProfileShort")}
                           </Button>
                         )}
-                        {p.Root && id !== "hustler" && (
+                        {p.Root && !usesNativeLauncher(id) && (
                           <Button variant="ghost" size="sm" onClick={() => onOpenLog(id)}>
                             <FileText className="w-3.5 h-3.5" />
                             {t("openLogShort")}
@@ -308,7 +308,7 @@ export function UpdatesPage({
                         <Button variant="outline" size="sm" onClick={() => onPickPortDir(id)}>
                           {t("choosePortDir")}
                         </Button>
-                        {id !== "hustler" && (
+                        {!usesNativeLauncher(id) && (
                           <>
                             <Button variant="ghost" size="sm" onClick={() => onPickDataDir(id)}>
                               {t("chooseDataDir")}

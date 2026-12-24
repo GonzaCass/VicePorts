@@ -342,12 +342,16 @@ fn handle_ipc_request(
                     Ok(json!({ "cancelled": true }))
                 }
             }
-            "open_hustler" => {
+            "open_native_port" => {
+                let id = payload["port_id"].as_str().unwrap_or_default();
+                if !config::uses_native_launcher(id) {
+                    return Err("Unknown native launcher.".to_string());
+                }
                 let (profile, game) = {
                     let state = state_arc.lock().unwrap();
-                    (state.hustler.clone(), state.game.clone())
+                    (state.profile(id).clone(), state.game.clone())
                 };
-                launcher::open_hustler(&profile, &game)?;
+                launcher::open_native_port(id, &profile, &game)?;
                 Ok(json!({}))
             }
             "launch_port" => {

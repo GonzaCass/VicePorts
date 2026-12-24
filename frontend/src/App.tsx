@@ -22,7 +22,7 @@ import type {
   SaveSummary,
   TranslatedExitError,
 } from "@/lib/types";
-import { PORT_NAMES, PORT_ORDER } from "@/lib/types";
+import { PORT_NAMES, PORT_ORDER, usesNativeLauncher } from "@/lib/types";
 import { TitleBar } from "@/components/TitleBar";
 import { Sidebar } from "@/components/Sidebar";
 import { PlayPage } from "@/components/PlayPage";
@@ -47,6 +47,7 @@ export default function App() {
   const [iniByPort, setIniByPort] = useState<Record<PortId, Record<string, string>>>({
     vodka: {},
     hustler: {},
+    lmb: {},
     darner: {},
     dagorhir: {},
     gimzzy: {},
@@ -234,7 +235,7 @@ export default function App() {
         setGameRunning(!!data.is_game_running);
         setState(data.state);
         stateRef.current = data.state;
-        setSaveSelectedPort(data.state.Selected === "hustler" ? "vodka" : data.state.Selected);
+        setSaveSelectedPort(usesNativeLauncher(data.state.Selected) ? "vodka" : data.state.Selected);
 
         // Apply LapiFLAC theme mode + OKLCH accent
         applyThemeMode(data.state.ThemeMode || "dark");
@@ -443,10 +444,10 @@ export default function App() {
 
   const handlePlay = async () => {
     if (busy || gameRunning) return;
-    if (activePort === "hustler") {
+    if (usesNativeLauncher(activePort)) {
       setBusy(true);
       try {
-        await invoke("open_hustler");
+        await invoke("open_native_port", { port_id: activePort });
       } catch (err: unknown) {
         toast.error(String((err as Error)?.message || err));
       } finally {
@@ -541,8 +542,8 @@ export default function App() {
       <Sidebar
         currentPage={page}
         onPageChange={(nextPage) => {
-          if (activePort === "hustler" && (nextPage === "f10" || nextPage === "controls")) {
-            toast.info(t("hustlerSetup"));
+          if (usesNativeLauncher(activePort) && (nextPage === "f10" || nextPage === "controls")) {
+            toast.info(t(activePort === "lmb" ? "lmbSetup" : "hustlerSetup"));
             return;
           }
           setPage(nextPage);
@@ -586,7 +587,7 @@ export default function App() {
               busy={busy}
               gameRunning={gameRunning}
               onSelectPort={async (id) => {
-                if (id !== "hustler") setSaveSelectedPort(id);
+                if (!usesNativeLauncher(id)) setSaveSelectedPort(id);
                 await updateState({ Selected: id });
               }}
               onUpdateProfile={updateProfile}

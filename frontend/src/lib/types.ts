@@ -1,19 +1,26 @@
-export type PortId = "vodka" | "hustler" | "darner" | "dagorhir" | "gimzzy" | "cnf";
+export type PortId = "vodka" | "lmb" | "hustler" | "darner" | "dagorhir" | "gimzzy" | "cnf";
 export type PageId = "play" | "f10" | "controls" | "saves" | "updates" | "logs" | "about";
 export type Lang = "es" | "en";
 
-export const PORT_ORDER: PortId[] = ["vodka", "hustler", "darner", "dagorhir", "gimzzy", "cnf"];
+export const PORT_ORDER: PortId[] = ["vodka", "lmb", "hustler", "darner", "dagorhir", "gimzzy", "cnf"];
 
 export const PORT_NAMES: Record<PortId, string> = {
   vodka: "VODKA",
   hustler: "JiangChe Hustler",
+  lmb: "Larp More Better",
   darner: "DARNER",
   dagorhir: "DAGORHIR",
   gimzzy: "GIMZZY",
   cnf: "CNF / LarpCity",
 };
 
-export const PORT_BADGES: Record<Exclude<PortId, "hustler">, string> = {
+type NativePortId = "hustler" | "lmb";
+
+export function usesNativeLauncher(id: PortId): id is NativePortId {
+  return id === "hustler" || id === "lmb";
+}
+
+export const PORT_BADGES: Record<Exclude<PortId, NativePortId>, string> = {
   vodka: "/assets/badge_vodka.jpg",
   darner: "/assets/badge_darner.jpg",
   dagorhir: "/assets/badge_dagorhir.jpg",
@@ -74,6 +81,7 @@ export interface LauncherState {
   Selected: PortId;
   vodka: PortProfile;
   hustler: PortProfile;
+  lmb: PortProfile;
   darner: PortProfile;
   dagorhir: PortProfile;
   gimzzy: PortProfile;

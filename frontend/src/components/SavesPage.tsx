@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Archive, Download, Upload, FolderOpen, ArrowRightLeft, RotateCcw, Trash2 } from "lucide-react";
 import type { BackupEntry, PortId, SaveSummary } from "@/lib/types";
-import { PORT_NAMES, PORT_ORDER } from "@/lib/types";
+import { PORT_NAMES, PORT_ORDER, usesNativeLauncher } from "@/lib/types";
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle, Input, Select, Switch } from "@/components/ui/primitives";
 import { cn, formatBytes } from "@/lib/utils";
 
@@ -21,7 +21,7 @@ interface SavesPageProps {
   onOpenBackupsFolder: () => void;
 }
 
-const SAVE_PORTS = PORT_ORDER.filter((id) => id !== "hustler");
+const SAVE_PORTS = PORT_ORDER.filter((id) => !usesNativeLauncher(id));
 
 export function SavesPage({
   t,
