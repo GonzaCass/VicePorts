@@ -342,6 +342,14 @@ fn handle_ipc_request(
                     Ok(json!({ "cancelled": true }))
                 }
             }
+            "open_hustler" => {
+                let (profile, game) = {
+                    let state = state_arc.lock().unwrap();
+                    (state.hustler.clone(), state.game.clone())
+                };
+                launcher::open_hustler(&profile, &game)?;
+                Ok(json!({}))
+            }
             "launch_port" => {
                 let port_id = payload["port_id"].as_str().unwrap_or("vodka").to_string();
                 let ini_map: BTreeMap<String, String> =

@@ -21,6 +21,8 @@ interface SavesPageProps {
   onOpenBackupsFolder: () => void;
 }
 
+const SAVE_PORTS = PORT_ORDER.filter((id) => id !== "hustler");
+
 export function SavesPage({
   t,
   selectedPort,
@@ -46,7 +48,7 @@ export function SavesPage({
 
   const effectiveTarget: PortId =
     transferTo === selectedPort
-      ? PORT_ORDER.find((x) => x !== selectedPort) || "gimzzy"
+      ? SAVE_PORTS.find((x) => x !== selectedPort) || "gimzzy"
       : transferTo;
 
   const selInfo = savesByPort[selectedPort];
@@ -69,7 +71,7 @@ export function SavesPage({
 
       {/* Per-Port Save Overview Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        {PORT_ORDER.map((id) => {
+        {SAVE_PORTS.map((id) => {
           const info = savesByPort[id];
           const active = selectedPort === id;
           return (
@@ -168,7 +170,7 @@ export function SavesPage({
                 value={effectiveTarget}
                 onChange={(e) => setTransferTo(e.target.value as PortId)}
               >
-                {PORT_ORDER.filter((x) => x !== selectedPort).map((id) => (
+                {SAVE_PORTS.filter((x) => x !== selectedPort).map((id) => (
                   <option key={id} value={id}>
                     {PORT_NAMES[id]}
                   </option>
@@ -198,7 +200,7 @@ export function SavesPage({
           <div className="w-44">
             <Select value={filterPort} onChange={(e) => setFilterPort(e.target.value)}>
               <option value="all">{t("allPorts")}</option>
-              {PORT_ORDER.map((id) => (
+              {SAVE_PORTS.map((id) => (
                 <option key={id} value={id}>
                   {PORT_NAMES[id]}
                 </option>

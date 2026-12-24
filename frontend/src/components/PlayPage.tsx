@@ -10,6 +10,7 @@ import {
   Sparkles,
   ArrowUpCircle,
   Shield,
+  Zap,
   Cpu,
 } from "lucide-react";
 import type {
@@ -99,6 +100,7 @@ export function PlayPage({
 }: PlayPageProps) {
   const pid = state.Selected;
   const profile = state[pid];
+  const isHustler = pid === "hustler";
   const activeUpd = portUpdates[pid];
   const saves = savesByPort[pid];
 
@@ -196,7 +198,7 @@ export function PlayPage({
           <div className="flex items-center gap-2 flex-wrap">
             <Button size="lg" onClick={onPlay} disabled={!canPlay} className="gap-2 px-6 shadow-md">
               <Play className="w-4 h-4 fill-current" />
-              {t("btnPlay")} {PORT_NAMES[pid]}
+              {isHustler ? t("hustlerOpen") : t("btnPlay")} {PORT_NAMES[pid]}
             </Button>
             <Button
               variant="outline"
@@ -276,8 +278,7 @@ export function PlayPage({
         </div>
       )}
 
-      {/* Port Selector Grid (VODKA #1 first!) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {PORT_ORDER.map((id) => {
           const p = state[id];
           const upd = portUpdates[id];
@@ -294,11 +295,17 @@ export function PlayPage({
                   : "border-border"
               )}
             >
-              <img
-                src={PORT_BADGES[id]}
-                alt={PORT_NAMES[id]}
-                className="w-10 h-10 rounded-lg object-cover border border-border shrink-0"
-              />
+              {id === "hustler" ? (
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-primary/10 text-primary">
+                  <Zap className="h-5 w-5" aria-hidden="true" />
+                </span>
+              ) : (
+                <img
+                  src={PORT_BADGES[id]}
+                  alt=""
+                  className="w-10 h-10 rounded-lg object-cover border border-border shrink-0"
+                />
+              )}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span className="text-sm font-bold truncate">
@@ -336,6 +343,15 @@ export function PlayPage({
         })}
       </div>
 
+      {isHustler && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("hustlerSetupTitle")}</CardTitle>
+            <CardDescription>{t("hustlerSetup")}</CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+      <div className={cn("space-y-6", isHustler && "hidden")}>
       {/* Detected Display Bar */}
       {monitors.length > 0 && (
         <Card className="py-3.5 px-4">
@@ -698,6 +714,7 @@ export function PlayPage({
           </div>
         </div>
       </Card>
+      </div>
     </div>
   );
 }

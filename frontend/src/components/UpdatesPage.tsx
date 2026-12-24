@@ -289,7 +289,7 @@ export function UpdatesPage({
                             {t("runtimesShort")}
                           </Button>
                         )}
-                        {p.Root && (
+                        {p.Root && id !== "hustler" && (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -299,7 +299,7 @@ export function UpdatesPage({
                             {t("nvProfileShort")}
                           </Button>
                         )}
-                        {p.Root && (
+                        {p.Root && id !== "hustler" && (
                           <Button variant="ghost" size="sm" onClick={() => onOpenLog(id)}>
                             <FileText className="w-3.5 h-3.5" />
                             {t("openLogShort")}
@@ -308,12 +308,16 @@ export function UpdatesPage({
                         <Button variant="outline" size="sm" onClick={() => onPickPortDir(id)}>
                           {t("choosePortDir")}
                         </Button>
-                        <Button variant="ghost" size="sm" onClick={() => onPickDataDir(id)}>
-                          {t("chooseDataDir")}
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => onPickCacheDir(id)}>
-                          {t("chooseCacheDir")}
-                        </Button>
+                        {id !== "hustler" && (
+                          <>
+                            <Button variant="ghost" size="sm" onClick={() => onPickDataDir(id)}>
+                              {t("chooseDataDir")}
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => onPickCacheDir(id)}>
+                              {t("chooseCacheDir")}
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </div>
 

@@ -4,7 +4,8 @@ use crate::errors::{latest_log_path, logs_dir};
 use crate::ini::write_settings_ini;
 use crate::saves::{create_backup, inspect_saves};
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -20,6 +21,7 @@ pub fn is_game_running() -> bool {
         let txt = String::from_utf8_lossy(&o.stdout).to_ascii_lowercase();
         return txt.contains("\"vodka.exe\"")
             || txt.contains("\"darner.exe\"")
+            || txt.contains("\"jiangche-hustler.exe\"")
             || txt.contains("\"larp.exe\"")
             || txt.contains("\"game_scarlett_master.exe\"");
     }
@@ -43,7 +45,7 @@ pub fn test_port_files(id: &str, root: &str) -> Result<(), String> {
         return Err("Port executable is missing. Use Download/Update port.".to_string());
     }
     // Darner & Dagorhir manage/bundle or fetch their own runtimes cleanly
-    if id == "darner" || id == "dagorhir" {
+    if matches!(id, "darner" | "dagorhir" | "hustler") {
         return Ok(());
     }
     let bin = exe.parent().unwrap_or_else(|| Path::new(root));
@@ -379,6 +381,46 @@ pub fn prepare_and_spawn_port(
     }
     cmd.spawn()
         .map_err(|e| format!("Failed to start {}: {}", id, e))
+}
+
+pub fn open_hustler(profile: &PortProfile, game_exe: &str) -> Result<(), String> {
+    assert_no_game_running()?;
+    test_port_files("hustler", &profile.root)?;
+    let game = Path::new(game_exe);
+    let game_dir = game
+        .parent()
+        .filter(|_| game.is_file())
+        .ok_or_else(|| "Select game_scarlett_master.exe first.".to_string())?;
+
+    // Seed paths for a fresh native launcher, preserving its existing configuration.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let settings_dir = local.join("JiangChe Hustler").join("launcher");
+        let legacy = local.join("AnyXboxX").join("launcher").join("settings.toml");
+        if !legacy.is_file() {
+            let cache = crate::config::root_state_dir().join("Cache").join("hustler");
+            let game_dir = serde_json::to_string(&game_dir.to_string_lossy()).map_err(|e| e.to_string())?;
+            let cache = serde_json::to_string(&cache.to_string_lossy()).map_err(|e| e.to_string())?;
+            fs::create_dir_all(&settings_dir).map_err(|e| e.to_string())?;
+            let file = settings_dir.join("settings.toml");
+            match OpenOptions::new().write(true).create_new(true).open(&file) {
+                Ok(mut f) => {
+                    if let Err(e) = writeln!(f, "game_dir = {game_dir}\ncache_dir = {cache}\nmusic = false") {
+                        drop(f);
+                        let _ = fs::remove_file(&file);
+                        return Err(format!("Could not set up Hustler paths: {e}"));
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(format!("Could not set up Hustler paths: {e}")),
+            }
+        }
+    }
+
+    Command::new(get_port_exe("hustler", &profile.root))
+        .current_dir(&profile.root)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open the Hustler launcher: {e}"))
 }
 
 pub fn open_folder_in_explorer(path: &str) -> Result<(), String> {

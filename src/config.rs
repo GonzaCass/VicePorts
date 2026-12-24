@@ -3,13 +3,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "3.0.1";
+pub const APP_VERSION: &str = "3.1.0";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
-pub const PORT_ORDER: [&str; 5] = ["vodka", "darner", "dagorhir", "gimzzy", "cnf"];
+pub const PORT_ORDER: [&str; 6] = ["vodka", "hustler", "darner", "dagorhir", "gimzzy", "cnf"];
 
 pub fn port_display_name(id: &str) -> &'static str {
     match id {
         "vodka" => "VODKA",
+        "hustler" => "JiangChe Hustler",
         "darner" => "DARNER",
         "dagorhir" => "DAGORHIR",
         "gimzzy" => "GIMZZY",
@@ -221,6 +222,8 @@ pub struct LauncherState {
     pub selected: String,
     #[serde(rename = "vodka", default)]
     pub vodka: PortProfile,
+    #[serde(default)]
+    pub hustler: PortProfile,
     #[serde(rename = "darner", default)]
     pub darner: PortProfile,
     #[serde(rename = "dagorhir", default)]
@@ -257,6 +260,7 @@ impl Default for LauncherState {
             game: String::new(),
             selected: default_selected(),
             vodka: PortProfile::default(),
+            hustler: PortProfile::default(),
             darner: PortProfile::default(),
             dagorhir: PortProfile::default(),
             gimzzy: PortProfile::default(),
@@ -279,6 +283,7 @@ impl LauncherState {
     pub fn profile(&self, id: &str) -> &PortProfile {
         match id {
             "vodka" => &self.vodka,
+            "hustler" => &self.hustler,
             "darner" => &self.darner,
             "dagorhir" => &self.dagorhir,
             "gimzzy" => &self.gimzzy,
@@ -289,6 +294,7 @@ impl LauncherState {
     pub fn profile_mut(&mut self, id: &str) -> &mut PortProfile {
         match id {
             "vodka" => &mut self.vodka,
+            "hustler" => &mut self.hustler,
             "darner" => &mut self.darner,
             "dagorhir" => &mut self.dagorhir,
             "gimzzy" => &mut self.gimzzy,
@@ -341,6 +347,7 @@ pub fn get_port_exe(id: &str, root: &str) -> PathBuf {
     let p = Path::new(root);
     match id {
         "vodka" => p.join("vodka.exe"),
+        "hustler" => p.join("JiangChe-Hustler.exe"),
         "darner" => {
             if p.join("darner.exe").is_file() {
                 p.join("darner.exe")
@@ -391,6 +398,14 @@ pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
             base.join(sub)
         };
         match id {
+            "hustler" => {
+                if candidate.join("JiangChe-Hustler.exe").is_file()
+                    && candidate.join("bin").join("hustler.exe").is_file()
+                    && candidate.join("bin").join("hustler_game.dll").is_file()
+                {
+                    return Some(candidate);
+                }
+            }
             "vodka" => {
                 if candidate.join("vodka.exe").is_file() {
                     return Some(candidate);
@@ -413,7 +428,9 @@ pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
                 }
             }
             _ => {
-                if !candidate.join("bin").join("larp.exe").is_file() {
+                if candidate.join("JiangChe-Hustler.exe").is_file()
+                    || !candidate.join("bin").join("larp.exe").is_file()
+                {
                     continue;
                 }
                 if candidate.join("LICENSE-AGPL-3.0").exists() {
@@ -518,6 +535,12 @@ fn extract_semver_from_str(s: &str, allow_two_part: bool) -> Option<String> {
 
 pub fn get_port_version(id: &str, root: &Path) -> String {
     let root_str = root.to_string_lossy();
+    if id == "hustler" {
+        return root.file_name().and_then(|name| name.to_str())
+            .and_then(|name| name.strip_prefix("JiangChe-Hustler-v"))
+            .and_then(|name| name.strip_suffix("-win64"))
+            .unwrap_or_default().to_string();
+    }
     if id == "gimzzy" {
         for part in root_str.split(&['\\', '/'][..]) {
             if part.to_ascii_lowercase().contains("gimzzy") {
@@ -559,6 +582,9 @@ pub fn set_port_folder(profile: &mut PortProfile, id: &str, root: &Path) {
     profile.root = root_clean.to_string_lossy().to_string();
     profile.version = get_port_version(id, &root_clean);
 
+    if id == "hustler" {
+        return;
+    }
     let mut data = root_clean.join("data");
     if id == "gimzzy" {
         let local = root_clean.join("profile").join("data");
@@ -697,7 +723,9 @@ pub fn load_state() -> LauncherState {
             set_port_folder(p, id, &root);
             p.version = ver;
             p.install_base = install.to_string_lossy().to_string();
-            p.data = install.join("Data").join(id).to_string_lossy().to_string();
+            if id != "hustler" {
+                p.data = install.join("Data").join(id).to_string_lossy().to_string();
+            }
             continue;
         }
 

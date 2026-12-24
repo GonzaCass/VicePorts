@@ -1,18 +1,19 @@
-export type PortId = "vodka" | "darner" | "dagorhir" | "gimzzy" | "cnf";
+export type PortId = "vodka" | "hustler" | "darner" | "dagorhir" | "gimzzy" | "cnf";
 export type PageId = "play" | "f10" | "controls" | "saves" | "updates" | "logs" | "about";
 export type Lang = "es" | "en";
 
-export const PORT_ORDER: PortId[] = ["vodka", "darner", "dagorhir", "gimzzy", "cnf"];
+export const PORT_ORDER: PortId[] = ["vodka", "hustler", "darner", "dagorhir", "gimzzy", "cnf"];
 
 export const PORT_NAMES: Record<PortId, string> = {
   vodka: "VODKA",
+  hustler: "JiangChe Hustler",
   darner: "DARNER",
   dagorhir: "DAGORHIR",
   gimzzy: "GIMZZY",
   cnf: "CNF / LarpCity",
 };
 
-export const PORT_BADGES: Record<PortId, string> = {
+export const PORT_BADGES: Record<Exclude<PortId, "hustler">, string> = {
   vodka: "/assets/badge_vodka.jpg",
   darner: "/assets/badge_darner.jpg",
   dagorhir: "/assets/badge_dagorhir.jpg",
@@ -72,6 +73,7 @@ export interface LauncherState {
   Game: string;
   Selected: PortId;
   vodka: PortProfile;
+  hustler: PortProfile;
   darner: PortProfile;
   dagorhir: PortProfile;
   gimzzy: PortProfile;

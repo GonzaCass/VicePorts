@@ -46,6 +46,7 @@ export default function App() {
   const [presets, setPresets] = useState<BuiltinPreset[]>([]);
   const [iniByPort, setIniByPort] = useState<Record<PortId, Record<string, string>>>({
     vodka: {},
+    hustler: {},
     darner: {},
     dagorhir: {},
     gimzzy: {},
@@ -233,7 +234,7 @@ export default function App() {
         setGameRunning(!!data.is_game_running);
         setState(data.state);
         stateRef.current = data.state;
-        setSaveSelectedPort(data.state.Selected || "vodka");
+        setSaveSelectedPort(data.state.Selected === "hustler" ? "vodka" : data.state.Selected);
 
         // Apply LapiFLAC theme mode + OKLCH accent
         applyThemeMode(data.state.ThemeMode || "dark");
@@ -442,6 +443,17 @@ export default function App() {
 
   const handlePlay = async () => {
     if (busy || gameRunning) return;
+    if (activePort === "hustler") {
+      setBusy(true);
+      try {
+        await invoke("open_hustler");
+      } catch (err: unknown) {
+        toast.error(String((err as Error)?.message || err));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       setGameRunning(true);
       toast.info(`${t("runningGame")} ${PORT_NAMES[activePort]}...`);
@@ -528,7 +540,13 @@ export default function App() {
 
       <Sidebar
         currentPage={page}
-        onPageChange={setPage}
+        onPageChange={(nextPage) => {
+          if (activePort === "hustler" && (nextPage === "f10" || nextPage === "controls")) {
+            toast.info(t("hustlerSetup"));
+            return;
+          }
+          setPage(nextPage);
+        }}
         t={t}
         f10Count={f10ModifiedCount}
         backupsCount={backups.length}
@@ -568,7 +586,7 @@ export default function App() {
               busy={busy}
               gameRunning={gameRunning}
               onSelectPort={async (id) => {
-                setSaveSelectedPort(id);
+                if (id !== "hustler") setSaveSelectedPort(id);
                 await updateState({ Selected: id });
               }}
               onUpdateProfile={updateProfile}

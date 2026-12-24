@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Portable GTA VI Xbox-to-PC Port Launcher — Single-file Windows x64 executable</strong><br />
-  <em>Launcher portable para ports de GTA VI (VODKA, DARNER, DAGORHIR, GIMZZY, CNF / LarpCity) en un único ejecutable para Windows x64</em>
+  <em>Launcher portable para ports de GTA VI (VODKA, JiangChe Hustler, DARNER, DAGORHIR, GIMZZY, CNF / LarpCity) en un único ejecutable para Windows x64</em>
 </p>
 
 <p align="center">
@@ -19,14 +19,14 @@
 
 ## English
 
-**Vice Ports** is a lightweight, single-file portable launcher written in Rust + WebView2 for managing and launching Xbox Series-to-PC compatibility ports (**VODKA**, **DARNER**, **DAGORHIR**, **GIMZZY**, and **CNF / LarpCity**) right beside your `game_scarlett_master.exe`.
+**Vice Ports** is a lightweight, single-file portable launcher written in Rust + WebView2 for managing and launching Xbox Series-to-PC compatibility ports (**VODKA**, **JiangChe Hustler**, **DARNER**, **DAGORHIR**, **GIMZZY**, and **CNF / LarpCity**) right beside your `game_scarlett_master.exe`.
 
 > **Disclaimer:** Vice Ports contains **no game files, assets, saves, or proprietary SDK binaries**. You must supply your own copy of the game.
 
 ### Features
 
 - **Single Portable Executable:** Drop `VicePorts.exe` directly next to `game_scarlett_master.exe` — zero extra DLLs, zero installer, instant auto-detection.
-- **VODKA First + 5-Port Switching:** Manage **VODKA** (first & default), **DARNER** (with experimental NVIDIA DLSS 5 & optimized Ray Reconstruction), **DAGORHIR** (automatic AMD Zen 5 vs Universal build selection for +74% 0.1% lows), **GIMZZY**, and **CNF / LarpCity** with independent profiles, data folders, and shader caches.
+- **VODKA First + Port Switching:** Manage **VODKA** (first & default), **DARNER** (with experimental NVIDIA DLSS 5 & optimized Ray Reconstruction), **DAGORHIR** (automatic AMD Zen 5 vs Universal build selection for +74% 0.1% lows), **GIMZZY**, and **CNF / LarpCity** with independent profiles, data folders, and shader caches.
 - **Complete In-Game F10 Settings Editor:** Browse, search, and modify ~85 in-game F10 settings (upscaling, DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex & Frame Warp, HDR10, First-Person FOV, Post-Processing toggles, Ray Tracing, Shadows, Global Illumination, Water, Foliage, Crowd/Traffic Density, Draw Scale, Textures & Engine flags) with **two-way sync** to `<Data>\7952987A\settings.ini`.
 - **Automatic Display Detection:** Detects every connected monitor's physical resolution, refresh rate (Hz), and aspect ratio (including Ultrawide 21:9 / 32:9) and offers one-click native resolution selection.
 - **Graphics Presets (Built-in & Custom):** Switch instantly between *Console Default*, *Max Performance (8 GB VRAM)*, *Balanced Sweet Spot*, *High Fidelity (12 GB+)*, *Ultra Showcase (16 GB+)*, *Crisp & Clean (No Post-FX)*, or save your own custom presets.
@@ -41,6 +41,10 @@
   - Built-in launcher auto-updater checks `GonzaCass/VicePorts` releases, verifies SHA-256, and swaps the portable executable cleanly.
 - **Bilingual Interface:** Instant live switch between **Spanish (ES)** and **English (EN)**.
 - **Firewall Offline Toggle & F10 Restart Support:** Optional Windows Firewall outbound block for both the game and port executable, plus automatic relaunch on F10 Restart (`exit code 199`).
+
+### JiangChe Hustler
+
+Select **JiangChe Hustler**, then use **Download port** to install the Windows ZIP from [JiangChe Hustler releases](https://git.gtahub.st/NanJiangZhe/JiangChe-Hustler/releases). Follow the package README for first-time setup. Use **Open JiangChe Hustler** to configure and launch the port in its own launcher.
 
 ### Screenshots
 
@@ -75,7 +79,7 @@ cargo build --release
 ### Características
 
 - **Un único ejecutable portable:** Coloca `VicePorts.exe` junto a `game_scarlett_master.exe` — sin DLLs extra, sin instalador y con detección automática.
-- **VODKA primero + soporte para 5 ports:** Gestiona **VODKA** (primero y predeterminado), **DARNER** (con soporte experimental NVIDIA DLSS 5 y Ray Reconstruction optimizado), **DAGORHIR** (selección automática de build AMD Zen 5 o Universal), **GIMZZY** y **CNF / LarpCity** con perfiles, carpetas de datos y cachés independientes.
+- **VODKA primero + selector de ports:** Gestiona **VODKA** (primero y predeterminado), **DARNER** (con soporte experimental NVIDIA DLSS 5 y Ray Reconstruction optimizado), **DAGORHIR** (selección automática de build AMD Zen 5 o Universal), **GIMZZY** y **CNF / LarpCity** con perfiles, carpetas de datos y cachés independientes.
 - **Todos los ajustes del menú F10 integrados:** Busca, filtra y modifica ~85 ajustes del menú F10 dentro del juego (escalado DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex, HDR10, FOV en primera persona, post-proceso, Ray Tracing, sombras, iluminación global, agua, vegetación, densidad de peatones/tráfico, distancia de dibujado, texturas y motor) con **sincronización bidireccional** con `<Data>\7952987A\settings.ini`.
 - **Detección automática del monitor:** Detecta la resolución física real, tasa de refresco (Hz) y relación de aspecto de tus monitores (incluyendo Ultrawide 21:9 / 32:9) y ofrece aplicarla con un clic.
 - **Presets gráficos establecidos y personalizados:** Aplica perfiles listos (*Original de Consola*, *Máximo Rendimiento 8 GB VRAM*, *Equilibrado*, *Alta Fidelidad 12 GB+*, *Ultra Showcase 16 GB+*, *Imagen Nítida sin Post-FX*) o guarda tus propios presets.
@@ -90,6 +94,10 @@ cargo build --release
   - Auto-actualizador del launcher desde `GonzaCass/VicePorts` con verificación SHA-256 y reemplazo atómico del `.exe`.
 - **Bilingüe (ES / EN):** Cambio instantáneo de idioma entre español e inglés.
 - **Modo sin red y reinicio F10:** Bloqueo opcional de salida en Windows Firewall y reinicio automático cuando usas *Restart now* en F10 (código `199`).
+
+### JiangChe Hustler
+
+Selecciona **JiangChe Hustler** y pulsa **Descargar port** para instalar el ZIP de Windows de las [releases de JiangChe Hustler](https://git.gtahub.st/NanJiangZhe/JiangChe-Hustler/releases). Completa la instalación inicial según el README del paquete. Desde **Abrir JiangChe Hustler** puedes configurar y arrancar el port con su propio launcher.
 
 ### Uso
 

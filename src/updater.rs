@@ -224,8 +224,6 @@ fn github_release_via_redirect(
         .to_string();
     let asset_name = if port_id == "cnf" {
         format!("larp-{}-windows-FULL.zip", tag)
-    } else if port_id == "vodka" {
-        "vodka-win64.zip".to_string()
     } else if port_id == "darner" {
         "darner.exe".to_string()
     } else if port_id == "dagorhir" {
@@ -242,6 +240,9 @@ fn github_release_via_redirect(
     Ok((version, dl_url, asset_name, 0, sha, final_url))
 }
 
+const HUSTLER_REPO: &str = "NanJiangZhe/JiangChe-Hustler";
+const GTA_HUB: &str = "https://git.gtahub.st";
+
 fn pick_port_asset<'a>(
     port_id: &str,
     rel: &'a GhRelease,
@@ -249,6 +250,10 @@ fn pick_port_asset<'a>(
 ) -> Option<&'a GhAsset> {
     match port_id {
         "vodka" => rel.assets.iter().find(|a| a.name == "vodka-win64.zip"),
+        "hustler" => {
+            let name = format!("JiangChe-Hustler-{}-win64.zip", rel.tag_name);
+            rel.assets.iter().find(|a| a.name == name && a.size > 0)
+        }
         "gimzzy" => rel
             .assets
             .iter()
@@ -319,6 +324,22 @@ fn select_best_release(
     let (rel, asset, ver) =
         best.ok_or_else(|| "No portable Windows package found in recent releases.".to_string())?;
 
+    let hustler_base = if port_id == "hustler" {
+        let tag = &rel.tag_name;
+        if !tag.starts_with('v')
+            || !tag.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
+        {
+            return Err("Invalid Hustler release tag.".to_string());
+        }
+        let base = format!("{GTA_HUB}/{HUSTLER_REPO}/releases/download/{tag}");
+        if asset.browser_download_url != format!("{base}/{}", asset.name) {
+            return Err("Unexpected Hustler package URL.".to_string());
+        }
+        Some(base)
+    } else {
+        None
+    };
+
     let mut sha = asset
         .digest
         .as_deref()
@@ -329,7 +350,15 @@ fn select_best_release(
         if let Some(sums) = rel
             .assets
             .iter()
-            .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
+            .find(|a| {
+                let plain = a.name.eq_ignore_ascii_case("SHA256SUMS.txt");
+                if let Some(base) = &hustler_base {
+                    (plain || a.name == format!("SHA256SUMS-{}.txt", rel.tag_name))
+                        && a.browser_download_url == format!("{base}/{}", a.name)
+                } else {
+                    plain
+                }
+            })
         {
             sha = fetch_sha256_from_sums_url(agent, &sums.browser_download_url, &asset.name);
         }
@@ -338,6 +367,12 @@ fn select_best_release(
         if let Some(body) = &rel.body {
             sha = extract_sha_from_body(body, &asset.name);
         }
+    }
+
+    if hustler_base.is_some()
+        && (sha.len() != 64 || !sha.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err("Hustler did not publish a valid SHA-256 for this package.".to_string());
     }
 
     Ok((
@@ -380,23 +415,27 @@ pub fn check_port_update(
 
     let result: Result<(String, String, String, u64, String, String, String, bool, String), String> =
         match port_id {
-            "gimzzy" => {
-                let api = "https://git.gtahub.st/api/v1/repos/gimzzy/GimzzyLarp/releases?limit=10";
+            "gimzzy" | "hustler" | "vodka" => {
+                let repo = match port_id {
+                    "hustler" => HUSTLER_REPO,
+                    "vodka" => "skuza/vodka",
+                    _ => "gimzzy/GimzzyLarp",
+                };
+                let api = format!("{GTA_HUB}/api/v1/repos/{repo}/releases?limit=10");
                 agent
-                    .get(api)
+                    .get(&api)
                     .call()
-                    .map_err(|e| format!("GIMZZY API error: {}", e))
+                    .map_err(|e| format!("{} release API error: {}", port_display_name(port_id), e))
                     .and_then(|r| {
                         r.into_json::<Vec<GhRelease>>()
-                            .map_err(|e| format!("GIMZZY JSON error: {}", e))
+                            .map_err(|e| format!("{} release data error: {}", port_display_name(port_id), e))
                     })
                     .and_then(|rels| {
                         select_best_release(&agent, rels, port_id, "", include_prereleases)
                     })
             }
-            "vodka" | "darner" | "dagorhir" | "cnf" => {
+            "darner" | "dagorhir" | "cnf" => {
                 let slug = match port_id {
-                    "vodka" => "skuza-oss/vodka",
                     "darner" => "tyr0nsur/Darner",
                     "dagorhir" => "dagorhir-larpiest/dagorhir",
                     _ => "larpcity/larp",
@@ -406,7 +445,7 @@ pub fn check_port_update(
                 } else {
                     String::new()
                 };
-                // Use /releases?per_page=10 so RC/prereleases (e.g. VODKA v0.9.0-rc.4) are detected!
+                // The releases list includes prereleases.
                 let api = format!("https://api.github.com/repos/{}/releases?per_page=10", slug);
                 let primary = agent
                     .get(&api)
@@ -427,33 +466,7 @@ pub fn check_port_update(
                         )
                     });
 
-                // For VODKA: fall back to official Gitea mirror (git.gtahub.st/skuza/vodka) if GitHub is rate-limited!
-                let with_mirror = if port_id == "vodka" && primary.is_err() {
-                    let mirror_api =
-                        "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases?limit=10";
-                    agent
-                        .get(mirror_api)
-                        .call()
-                        .map_err(|e| format!("VODKA mirror error: {}", e))
-                        .and_then(|r| {
-                            r.into_json::<Vec<GhRelease>>()
-                                .map_err(|e| format!("VODKA mirror JSON error: {}", e))
-                        })
-                        .and_then(|rels| {
-                            select_best_release(
-                                &agent,
-                                rels,
-                                port_id,
-                                &dagorhir_variant,
-                                include_prereleases,
-                            )
-                        })
-                        .or(primary)
-                } else {
-                    primary
-                };
-
-                with_mirror.or_else(|_| {
+                primary.or_else(|_| {
                     github_release_via_redirect(&agent, slug, port_id).map(
                         |(ver, url, name, sz, sha, rurl)| {
                             (
@@ -814,10 +827,10 @@ where
         copy_dir_recursive(Path::new(&profile.data), &target_data)?;
     }
 
-    if profile.data.is_empty() || !Path::new(&profile.data).exists() {
+    if port_id != "hustler" && (profile.data.is_empty() || !Path::new(&profile.data).exists()) {
         profile.data = target_data.to_string_lossy().to_string();
     }
-    if profile.cache.is_empty() {
+    if port_id != "hustler" && profile.cache.is_empty() {
         profile.cache = root_state_dir()
             .join("Cache")
             .join(port_id)
@@ -1289,7 +1302,38 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer_version;
+    use super::{check_port_update, download_with_progress, is_newer_version, safe_extract_port_zip};
+    use crate::{config::find_installed_package, launcher::test_port_files};
+    use std::fs;
+
+    #[test]
+    #[ignore = "Downloads the current Hustler release from GTA HUB"]
+    fn verifies_and_extracts_live_hustler_package() {
+        let release = check_port_update("hustler", "", false, false);
+        assert!(release.error.is_empty(), "{}", release.error);
+        assert_eq!(release.sha256.len(), 64);
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let work = std::env::temp_dir().join(format!("viceports-hustler-{nonce}"));
+        fs::create_dir(&work).unwrap();
+        let result = (|| -> Result<(), String> {
+            let zip = work.join("download.zip");
+            let (size, sha) = download_with_progress(
+                &release.download_url, &zip, release.size_bytes, |_, _| {},
+            )?;
+            if size != release.size_bytes || !sha.eq_ignore_ascii_case(&release.sha256) {
+                return Err("The Hustler download did not match the release metadata.".to_string());
+            }
+            let package = work.join("package");
+            safe_extract_port_zip(&zip, &package)?;
+            let root = find_installed_package(&package, "hustler")
+                .ok_or_else(|| "Hustler binaries were not detected.".to_string())?;
+            test_port_files("hustler", &root.to_string_lossy())
+        })();
+        fs::remove_dir_all(&work).unwrap();
+        result.unwrap();
+    }
 
     #[test]
     fn compares_semver_and_rc_prereleases_properly() {
