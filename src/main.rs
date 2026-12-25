@@ -355,7 +355,10 @@ fn handle_ipc_request(
                 Ok(json!({}))
             }
             "launch_port" => {
-                let port_id = payload["port_id"].as_str().unwrap_or("vodka").to_string();
+                let port_id = payload["port_id"].as_str().unwrap_or("lmb").to_string();
+                if config::uses_native_launcher(&port_id) {
+                    return Err("Open this port through its native launcher.".to_string());
+                }
                 let ini_map: BTreeMap<String, String> =
                     serde_json::from_value(payload["ini"].clone()).unwrap_or_default();
                 let (profile, game_exe, auto_backup, auto_setup, already_setup) = {

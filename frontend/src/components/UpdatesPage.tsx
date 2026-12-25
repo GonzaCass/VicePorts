@@ -1,10 +1,10 @@
 import { useState } from "react";
+import { PortBenchmark } from "@/components/PortBenchmark";
 import {
   RefreshCw,
   ExternalLink,
   FolderOpen,
   Download,
-  Wrench,
   Cpu,
   FileText,
   Palette,
@@ -19,7 +19,7 @@ import type {
   PortId,
   PortUpdateInfo,
 } from "@/lib/types";
-import { PORT_NAMES, PORT_ORDER, usesNativeLauncher } from "@/lib/types";
+import { PORT_NAMES, usesNativeLauncher, visiblePorts, canUpdatePort, VODKA_STATUS_URL } from "@/lib/types";
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle, Select, Switch } from "@/components/ui/primitives";
 import { cn, formatBytes } from "@/lib/utils";
 
@@ -41,7 +41,6 @@ interface UpdatesPageProps {
   onCheckLauncher: () => void;
   onInstallLauncherUpdate: () => void;
   onUpdatePort: (id: PortId) => void;
-  onInstallRuntimes: (id: PortId) => void;
   onApplyNvProfile: (id: PortId) => void;
   onOpenLog: (id: PortId) => void;
   onChooseGame: () => void;
@@ -70,7 +69,6 @@ export function UpdatesPage({
   onCheckLauncher,
   onInstallLauncherUpdate,
   onUpdatePort,
-  onInstallRuntimes,
   onApplyNvProfile,
   onOpenLog,
   onChooseGame,
@@ -231,7 +229,7 @@ export function UpdatesPage({
 
             {/* Per-Port Cards (VODKA first!) */}
             <div className="space-y-3">
-              {PORT_ORDER.map((id) => {
+              {visiblePorts(state, true).map((id) => {
                 const p = state[id];
                 const upd = portUpdates[id];
                 return (
@@ -249,6 +247,8 @@ export function UpdatesPage({
                           <Badge variant="default">{cpu.dagorhir_variant}</Badge>
                         )}
                         {id === "darner" && <Badge variant="success">DLSS 5</Badge>}
+                        {id === "vodka" && <Badge variant="warning">{t("discontinued")}</Badge>}
+                        {id !== "vodka" && !canUpdatePort(id) && <Badge variant="secondary">{t("legacyPort")}</Badge>}
                         {upd?.has_update && (
                           <Badge variant={upd.is_prerelease ? "warning" : "success"} className="font-mono">
                             ↑ v{upd.latest_version} {upd.is_prerelease ? "(RC)" : t("updateAvailable")}
@@ -270,23 +270,15 @@ export function UpdatesPage({
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <Button
-                          size="sm"
-                          disabled={busy || !state.Game}
-                          onClick={() => onUpdatePort(id)}
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          {p.Root ? t("btnUpdatePort") : t("btnDownloadPort")}
-                        </Button>
-                        {p.Root && id === "vodka" && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={busy}
-                            onClick={() => onInstallRuntimes(id)}
-                          >
-                            <Wrench className="w-3.5 h-3.5" />
-                            {t("runtimesShort")}
+                        {canUpdatePort(id) && (
+                          <Button size="sm" disabled={busy || !state.Game} onClick={() => onUpdatePort(id)}>
+                            <Download className="w-3.5 h-3.5" />
+                            {p.Root ? t("btnUpdatePort") : t("btnDownloadPort")}
+                          </Button>
+                        )}
+                        {id === "vodka" && (
+                          <Button variant="outline" size="sm" onClick={() => onOpenUrl(upd?.release_url || VODKA_STATUS_URL)}>
+                            {t("readVodkaNews")}
                           </Button>
                         )}
                         {p.Root && !usesNativeLauncher(id) && (
@@ -321,6 +313,8 @@ export function UpdatesPage({
                       </div>
                     </div>
 
+                    <PortBenchmark id={id} lang={lang} t={t} onOpenUrl={onOpenUrl} />
+                    {id === "vodka" && <p className="text-xs text-muted-foreground">{t("vodkaDiscontinuedDetails")}</p>}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                       <div className="rounded-md bg-secondary/40 px-2.5 py-1.5 truncate">
                         <span className="text-muted-foreground mr-1.5 font-semibold">Root:</span>

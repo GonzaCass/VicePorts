@@ -25,10 +25,11 @@ import type {
   PortUpdateInfo,
   SaveSummary,
 } from "@/lib/types";
-import { PORT_BADGES, PORT_NAMES, PORT_ORDER, usesNativeLauncher } from "@/lib/types";
+import { PORT_BADGES, PORT_NAMES, usesNativeLauncher, visiblePorts, canUpdatePort, VODKA_STATUS_URL } from "@/lib/types";
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle, Input, Select, Switch } from "@/components/ui/primitives";
 import { cn, formatBytes } from "@/lib/utils";
 import { useState } from "react";
+import { PortBenchmark } from "@/components/PortBenchmark";
 
 interface PlayPageProps {
   version: string;
@@ -53,6 +54,7 @@ interface PlayPageProps {
   onDeleteCustomPreset: (id: string) => void;
   onOpenSavePresetModal: () => void;
   onPlay: () => void;
+  onOpenUrl: (url: string) => void;
   onUpdatePort: (id: PortId) => void;
   onQuickBackup: () => void;
   onOpenSaves: () => void;
@@ -92,6 +94,7 @@ export function PlayPage({
   onDeleteCustomPreset,
   onOpenSavePresetModal,
   onPlay,
+  onOpenUrl,
   onUpdatePort,
   onQuickBackup,
   onOpenSaves,
@@ -200,7 +203,7 @@ export function PlayPage({
               <Play className="w-4 h-4 fill-current" />
               {useNative ? t("openNativePort") : t("btnPlay")} {PORT_NAMES[pid]}
             </Button>
-            <Button
+            {canUpdatePort(pid) && <Button
               variant="outline"
               size="default"
               onClick={() => onUpdatePort(pid)}
@@ -209,7 +212,7 @@ export function PlayPage({
             >
               <Download className="w-4 h-4" />
               {profile.Root ? t("btnUpdatePort") : t("btnDownloadPort")}
-            </Button>
+            </Button>}
             <Button
               variant="outline"
               size="icon"
@@ -252,6 +255,18 @@ export function PlayPage({
         </div>
       )}
 
+      {pid === "vodka" && (
+        <Card className="border-amber-500/35">
+          <CardHeader>
+            <CardTitle>{t("vodkaDiscontinued")}</CardTitle>
+            <CardDescription>{t("vodkaDiscontinuedDetails")}</CardDescription>
+          </CardHeader>
+          <Button variant="outline" onClick={() => onOpenUrl(activeUpd?.release_url || VODKA_STATUS_URL)}>
+            {t("readVodkaNews")}
+          </Button>
+        </Card>
+      )}
+
       {/* Active Port Update Banner (immediately alerts VODKA v0.9.0-rc.4 etc.!) */}
       {activeUpd?.has_update && (
         <div className="flex items-center justify-between gap-4 flex-wrap rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3">
@@ -279,7 +294,7 @@ export function PlayPage({
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {PORT_ORDER.map((id) => {
+        {visiblePorts(state).map((id) => {
           const p = state[id];
           const upd = portUpdates[id];
           const isSelected = pid === id;
@@ -311,11 +326,7 @@ export function PlayPage({
                   <span className="text-sm font-bold truncate">
                     {id === "cnf" ? "CNF" : PORT_NAMES[id]}
                   </span>
-                  {id === "vodka" && (
-                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-primary/20 text-primary">
-                      #1
-                    </span>
-                  )}
+                  {id === "vodka" && <Badge variant="warning">{t("discontinued")}</Badge>}
                   {id === "darner" && (
                     <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-500">
                       DLSS 5
@@ -343,14 +354,18 @@ export function PlayPage({
         })}
       </div>
 
+      <PortBenchmark id={pid} lang={lang} t={t} onOpenUrl={onOpenUrl} />
+
       {useNative && (
         <Card>
           <CardHeader>
-            <CardTitle>{t(pid === "lmb" ? "lmbSetupTitle" : "hustlerSetupTitle")}</CardTitle>
-            <CardDescription>{t(pid === "lmb" ? "lmbSetup" : "hustlerSetup")}</CardDescription>
+            <CardTitle>{t(`${pid}SetupTitle`)}</CardTitle>
+            <CardDescription>{t(`${pid}Setup`)}</CardDescription>
           </CardHeader>
         </Card>
       )}
+      {pid === "cnf" && <p className="text-xs text-muted-foreground">{t("larpcitySettingsHint")}</p>}
+      {pid === "darner" && <p className="text-xs text-muted-foreground">{t("darnerSettingsHint")}</p>}
       <div className={cn("space-y-6", useNative && "hidden")}>
       {/* Detected Display Bar */}
       {monitors.length > 0 && (

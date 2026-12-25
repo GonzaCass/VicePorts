@@ -26,7 +26,7 @@
 ### Features
 
 - **Single Portable Executable:** Drop `VicePorts.exe` directly next to `game_scarlett_master.exe` — zero extra DLLs, zero installer, instant auto-detection.
-- **VODKA First + Port Switching:** Manage **VODKA** (first & default), **DARNER** (with experimental NVIDIA DLSS 5 & optimized Ray Reconstruction), **DAGORHIR** (automatic AMD Zen 5 vs Universal build selection for +74% 0.1% lows), **GIMZZY**, and **CNF / LarpCity** with independent profiles, data folders, and shader caches.
+- **Multiple compatibility ports:** Manage **VODKA** (first & default), **DARNER** (with experimental NVIDIA DLSS 5 & optimized Ray Reconstruction), **DAGORHIR** (automatic AMD Zen 5 vs Universal build selection for +74% 0.1% lows), **GIMZZY**, and **CNF / LarpCity** with independent profiles, data folders, and shader caches.
 - **Complete In-Game F10 Settings Editor:** Browse, search, and modify ~85 in-game F10 settings (upscaling, DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex & Frame Warp, HDR10, First-Person FOV, Post-Processing toggles, Ray Tracing, Shadows, Global Illumination, Water, Foliage, Crowd/Traffic Density, Draw Scale, Textures & Engine flags) with **two-way sync** to `<Data>\7952987A\settings.ini`.
 - **Automatic Display Detection:** Detects every connected monitor's physical resolution, refresh rate (Hz), and aspect ratio (including Ultrawide 21:9 / 32:9) and offers one-click native resolution selection.
 - **Graphics Presets (Built-in & Custom):** Switch instantly between *Console Default*, *Max Performance (8 GB VRAM)*, *Balanced Sweet Spot*, *High Fidelity (12 GB+)*, *Ultra Showcase (16 GB+)*, *Crisp & Clean (No Post-FX)*, or save your own custom presets.
@@ -49,6 +49,23 @@ Select **JiangChe Hustler**, then use **Download port** to install the Windows Z
 ### Larp More Better
 
 Select **Larp More Better** and use **Download port** to fetch the complete Windows ZIP from the [project releases](https://github.com/larp-more-better/larp-more-better/releases). **Open Larp More Better** opens the port's own launcher, where you can configure it or migrate an older install through **Tools → Import Saves & Settings**.
+
+### Windows port support
+
+| Port | Installation and settings |
+| --- | --- |
+| VIctory Bogdy | Vice Ports installs the upstream launcher. Use Play there for the engine, display, graphics, ray tracing, and frame generation. |
+| Larp More Better | Vice Ports verifies and extracts the complete ZIP. Its own launcher manages graphics, controls, cache, and save migration. |
+| Coroq | Vice Ports installs the portable ZIP. Add your game in Coroq's library and configure graphics per game or in F10. |
+| Darner | Vice Ports downloads the standalone executable from GTA HUB. Use the shared controls in Vice Ports and Darner's F1 for extra settings. |
+| VIctory Suspect | Vice Ports installs the official NVIDIA launcher. Install its engine there, and use the launcher or F10 for settings. |
+| VODKA-RDNA | Vice Ports verifies its separate fork package. Prepare runtimes and use FSR on Radeon from its launcher or F10. |
+| LarpCity | Vice Ports follows the stable Windows NVIDIA package from LarpCity's official site. Legacy direct-launch settings remain available. |
+| JiangChe Hustler | Its own launcher manages graphics, controls, saves, and caches. |
+| VODKA | Discontinued on December 24, 2026. Existing installations can launch. [Project status](https://portwatch-6.com/guides/vodka-launcher/) |
+| GIMZZY and DAGORHIR | Existing installations and saves are kept available. These ports are out of the new-install catalog. |
+
+The Windows selection follows the [PortWatch VI Lab](https://portwatch-vi.xyz/#race). PengVIn's upstream release targets Linux. Port cards show the GPU audience and the December 25 PortWatch Lab reference FPS with ray tracing enabled and frame generation off. When a separate FG result is available, its version, GPU, resolution and rendered/displayed FPS are identified.
 
 ### Screenshots
 
@@ -83,7 +100,7 @@ cargo build --release
 ### Características
 
 - **Un único ejecutable portable:** Coloca `VicePorts.exe` junto a `game_scarlett_master.exe` — sin DLLs extra, sin instalador y con detección automática.
-- **VODKA primero + selector de ports:** Gestiona **VODKA** (primero y predeterminado), **DARNER** (con soporte experimental NVIDIA DLSS 5 y Ray Reconstruction optimizado), **DAGORHIR** (selección automática de build AMD Zen 5 o Universal), **GIMZZY** y **CNF / LarpCity** con perfiles, carpetas de datos y cachés independientes.
+- **Selector de ports:** Gestiona **VODKA** (primero y predeterminado), **DARNER** (con soporte experimental NVIDIA DLSS 5 y Ray Reconstruction optimizado), **DAGORHIR** (selección automática de build AMD Zen 5 o Universal), **GIMZZY** y **CNF / LarpCity** con perfiles, carpetas de datos y cachés independientes.
 - **Todos los ajustes del menú F10 integrados:** Busca, filtra y modifica ~85 ajustes del menú F10 dentro del juego (escalado DLSS/FSR/XeSS/DittoSR, Frame Generation, Ray Reconstruction, Reflex, HDR10, FOV en primera persona, post-proceso, Ray Tracing, sombras, iluminación global, agua, vegetación, densidad de peatones/tráfico, distancia de dibujado, texturas y motor) con **sincronización bidireccional** con `<Data>\7952987A\settings.ini`.
 - **Detección automática del monitor:** Detecta la resolución física real, tasa de refresco (Hz) y relación de aspecto de tus monitores (incluyendo Ultrawide 21:9 / 32:9) y ofrece aplicarla con un clic.
 - **Presets gráficos establecidos y personalizados:** Aplica perfiles listos (*Original de Consola*, *Máximo Rendimiento 8 GB VRAM*, *Equilibrado*, *Alta Fidelidad 12 GB+*, *Ultra Showcase 16 GB+*, *Imagen Nítida sin Post-FX*) o guarda tus propios presets.

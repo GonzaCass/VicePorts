@@ -3,13 +3,25 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "3.2.0";
+pub const APP_VERSION: &str = "3.3.0";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
-pub const PORT_ORDER: [&str; 7] = ["vodka", "lmb", "hustler", "darner", "dagorhir", "gimzzy", "cnf"];
+pub const PORT_ORDER: [&str; 11] = [
+    "bogdy", "lmb", "coroq", "darner", "suspect", "rdna", "cnf", "hustler", "vodka", "dagorhir", "gimzzy",
+];
+
+pub const VODKA_STATUS_URL: &str = "https://portwatch-6.com/guides/vodka-launcher/";
+
+pub fn is_legacy_port(id: &str) -> bool {
+    matches!(id, "dagorhir" | "gimzzy")
+}
 
 pub fn port_display_name(id: &str) -> &'static str {
     match id {
         "vodka" => "VODKA",
+        "bogdy" => "VIctory Bogdy",
+        "coroq" => "Coroq",
+        "suspect" => "VIctory Suspect",
+        "rdna" => "VODKA-RDNA",
         "hustler" => "JiangChe Hustler",
         "lmb" => "Larp More Better",
         "darner" => "DARNER",
@@ -117,7 +129,7 @@ fn default_true() -> bool {
     true
 }
 fn default_selected() -> String {
-    "vodka".to_string()
+    "lmb".to_string()
 }
 fn default_resolution() -> String {
     "1440p".to_string()
@@ -227,6 +239,14 @@ pub struct LauncherState {
     pub hustler: PortProfile,
     #[serde(default)]
     pub lmb: PortProfile,
+    #[serde(default)]
+    pub bogdy: PortProfile,
+    #[serde(default)]
+    pub coroq: PortProfile,
+    #[serde(default)]
+    pub suspect: PortProfile,
+    #[serde(default)]
+    pub rdna: PortProfile,
     #[serde(rename = "darner", default)]
     pub darner: PortProfile,
     #[serde(rename = "dagorhir", default)]
@@ -265,6 +285,10 @@ impl Default for LauncherState {
             vodka: PortProfile::default(),
             hustler: PortProfile::default(),
             lmb: PortProfile::default(),
+            bogdy: PortProfile::default(),
+            coroq: PortProfile::default(),
+            suspect: PortProfile::default(),
+            rdna: PortProfile::default(),
             darner: PortProfile::default(),
             dagorhir: PortProfile::default(),
             gimzzy: PortProfile::default(),
@@ -289,6 +313,10 @@ impl LauncherState {
             "vodka" => &self.vodka,
             "hustler" => &self.hustler,
             "lmb" => &self.lmb,
+            "bogdy" => &self.bogdy,
+            "coroq" => &self.coroq,
+            "suspect" => &self.suspect,
+            "rdna" => &self.rdna,
             "darner" => &self.darner,
             "dagorhir" => &self.dagorhir,
             "gimzzy" => &self.gimzzy,
@@ -301,6 +329,10 @@ impl LauncherState {
             "vodka" => &mut self.vodka,
             "hustler" => &mut self.hustler,
             "lmb" => &mut self.lmb,
+            "bogdy" => &mut self.bogdy,
+            "coroq" => &mut self.coroq,
+            "suspect" => &mut self.suspect,
+            "rdna" => &mut self.rdna,
             "darner" => &mut self.darner,
             "dagorhir" => &mut self.dagorhir,
             "gimzzy" => &mut self.gimzzy,
@@ -355,6 +387,10 @@ pub fn get_port_exe(id: &str, root: &str) -> PathBuf {
         "vodka" => p.join("vodka.exe"),
         "hustler" => p.join("JiangChe-Hustler.exe"),
         "lmb" => p.join("larp-launcher.exe"),
+        "bogdy" => p.join("VIctory-Bogdy-Launcher.exe"),
+        "coroq" => p.join("Coroq.exe"),
+        "suspect" => p.join("VIctory-Suspect-Launcher.exe"),
+        "rdna" => p.join("vodka-launcher.exe"),
         "darner" => {
             if p.join("darner.exe").is_file() {
                 p.join("darner.exe")
@@ -378,7 +414,21 @@ pub fn get_port_exe(id: &str, root: &str) -> PathBuf {
 }
 
 pub fn uses_native_launcher(id: &str) -> bool {
-    matches!(id, "hustler" | "lmb")
+    matches!(id, "hustler" | "lmb" | "bogdy" | "coroq" | "suspect" | "rdna")
+}
+
+fn is_rdna_root(root: &Path) -> bool {
+    root.join("vodka.exe").is_file()
+        && root.join("vodka-launcher.exe").is_file()
+        && (fs::read_to_string(root.join("README.md")).is_ok_and(|doc| {
+            doc.lines().next().is_some_and(|line| line.trim().eq_ignore_ascii_case("# vodka-rdna"))
+        })
+            || root.ancestors().take(3).any(|p| {
+                p.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+                    let name = name.to_ascii_lowercase();
+                    name.starts_with("vodka-rdna") || name.starts_with("rdna-")
+                })
+            }))
 }
 
 fn lmb_metadata(root: &Path) -> Option<serde_json::Value> {
@@ -430,8 +480,18 @@ pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
                     return Some(candidate);
                 }
             }
+            "bogdy" | "coroq" | "suspect" => {
+                if get_port_exe(id, &candidate.to_string_lossy()).is_file() {
+                    return Some(candidate);
+                }
+            }
+            "rdna" => {
+                if is_rdna_root(&candidate) {
+                    return Some(candidate);
+                }
+            }
             "vodka" => {
-                if candidate.join("vodka.exe").is_file() {
+                if candidate.join("vodka.exe").is_file() && !is_rdna_root(&candidate) {
                     return Some(candidate);
                 }
             }
@@ -732,9 +792,9 @@ pub fn load_state() -> LauncherState {
         }
     }
 
-    // Ensure Selected is valid, default to vodka (first port)
+    // Fall back to LMB for unknown selections.
     if !PORT_ORDER.contains(&state.selected.as_str()) {
-        state.selected = "vodka".to_string();
+        state.selected = default_selected();
     }
 
     // Auto-detect missing ports
@@ -795,6 +855,11 @@ pub fn load_state() -> LauncherState {
         }
     }
 
+    if (state.selected == "vodka" || is_legacy_port(&state.selected))
+        && state.profile(&state.selected).root.is_empty()
+    {
+        state.selected = default_selected();
+    }
     state
 }
 

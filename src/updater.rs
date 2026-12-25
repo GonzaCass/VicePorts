@@ -1,7 +1,7 @@
 use crate::config::{
     detect_cpu_info, find_installed_package, find_port, get_adjacent_install_base, get_port_exe,
     port_display_name, root_state_dir, strip_verbatim_prefix, PortProfile, APP_VERSION,
-    LAUNCHER_REPO, uses_native_launcher,
+    is_legacy_port, LAUNCHER_REPO, VODKA_STATUS_URL, uses_native_launcher,
 };
 use crate::launcher::{assert_no_game_running, enable_firewall_block, test_port_files};
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,8 @@ pub struct PortUpdateInfo {
     pub is_installed: bool,
     #[serde(default)]
     pub is_prerelease: bool,
+    #[serde(default)]
+    pub discontinued: bool,
     pub download_url: String,
     pub asset_name: String,
     pub size_bytes: u64,
@@ -244,6 +246,28 @@ const LMB_REPO: &str = "larp-more-better/larp-more-better";
 const LMB_MIRROR: &str = "github/larp-more-better--larp-more-better";
 const HUSTLER_REPO: &str = "NanJiangZhe/JiangChe-Hustler";
 const GTA_HUB: &str = "https://git.gtahub.st";
+const BOGDY_ORIGIN: &str = "https://git.victorybogdy.com";
+const BOGDY_REPO: &str = "victory-bogdy/victory-bogdy";
+const COROQ_REPO: &str = "InternalEXE/coroq";
+const SUSPECT_REPO: &str = "DKSus17/Suspect";
+const RDNA_REPO: &str = "VGLALALA/vodka-rdna";
+const DARNER_REPO: &str = "TrustNo1/Darner";
+const LARPCITY_ORIGIN: &str = "https://git.larpcity.xyz";
+const LARPCITY_REPO: &str = "larpcity/larp";
+
+fn release_origins(id: &str) -> Vec<String> {
+    match id {
+        "bogdy" => vec![format!("{BOGDY_ORIGIN}/{BOGDY_REPO}")],
+        "coroq" => vec![format!("{GTA_HUB}/{COROQ_REPO}")],
+        "suspect" => vec![format!("https://github.com/{SUSPECT_REPO}")],
+        "rdna" => vec![format!("{GTA_HUB}/{RDNA_REPO}")],
+        "darner" => vec![format!("{GTA_HUB}/{DARNER_REPO}")],
+        "cnf" => vec![format!("{LARPCITY_ORIGIN}/{LARPCITY_REPO}")],
+        "hustler" => vec![format!("{GTA_HUB}/{HUSTLER_REPO}")],
+        "lmb" => vec![format!("https://github.com/{LMB_REPO}"), format!("{GTA_HUB}/{LMB_MIRROR}")],
+        _ => Vec::new(),
+    }
+}
 
 fn pick_port_asset<'a>(
     port_id: &str,
@@ -251,7 +275,17 @@ fn pick_port_asset<'a>(
     dagorhir_variant: &str,
 ) -> Option<&'a GhAsset> {
     match port_id {
-        "vodka" => rel.assets.iter().find(|a| a.name == "vodka-win64.zip"),
+        "bogdy" if rel.tag_name.starts_with("launcher-v") => rel.assets.iter()
+            .find(|a| a.name == "VIctory-Bogdy-Launcher.exe" && a.size > 0),
+        "bogdy" => None,
+        "coroq" => {
+            let version = rel.tag_name.strip_prefix('v')?;
+            let name = format!("Coroq-{version}-windows-x64.zip");
+            rel.assets.iter().find(|a| a.name == name && a.size > 0)
+        }
+        "suspect" => rel.assets.iter()
+            .find(|a| a.name == "VIctory-Suspect-Launcher.exe" && a.size > 0),
+        "rdna" => rel.assets.iter().find(|a| a.name == "vodka-rdna-win64.zip" && a.size > 0),
         "hustler" => {
             let name = format!("JiangChe-Hustler-{}-win64.zip", rel.tag_name);
             rel.assets.iter().find(|a| a.name == name && a.size > 0)
@@ -315,8 +349,7 @@ fn select_best_release(
         let Some(asset) = pick_port_asset(port_id, rel, dagorhir_variant) else {
             continue;
         };
-        let ver = rel
-            .tag_name
+        let ver = rel.tag_name.strip_prefix("launcher-").unwrap_or(&rel.tag_name)
             .trim_start_matches(|c| c == 'v' || c == 'V')
             .to_string();
         let take = match &best {
@@ -331,22 +364,15 @@ fn select_best_release(
     let (rel, asset, ver) =
         best.ok_or_else(|| "No portable Windows package found in recent releases.".to_string())?;
 
-    let verified_base = if uses_native_launcher(port_id) {
+    let origins = release_origins(port_id);
+    let verified_base = if !origins.is_empty() {
         let tag = &rel.tag_name;
-        if !tag.starts_with('v')
+        if !tag.strip_prefix("launcher-").unwrap_or(tag).starts_with('v')
             || !tag.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
         {
             return Err("Invalid port release tag.".to_string());
         }
-        let bases = if port_id == "hustler" {
-            vec![format!("{GTA_HUB}/{HUSTLER_REPO}/releases/download/{tag}")]
-        } else {
-            vec![
-                format!("https://github.com/{LMB_REPO}/releases/download/{tag}"),
-                format!("{GTA_HUB}/{LMB_MIRROR}/releases/download/{tag}"),
-            ]
-        };
-        Some(bases.into_iter()
+        Some(origins.into_iter().map(|origin| format!("{origin}/releases/download/{tag}"))
             .find(|base| asset.browser_download_url == format!("{base}/{}", asset.name))
             .ok_or_else(|| "Unexpected port package URL.".to_string())?)
     } else {
@@ -366,13 +392,18 @@ fn select_best_release(
             .find(|a| {
                 let plain = a.name.eq_ignore_ascii_case("SHA256SUMS.txt");
                 if let Some(base) = &verified_base {
-                    let named = if port_id == "lmb" {
-                        a.name == format!("LarpMoreBetter-{ver}.SHA256SUMS.txt")
-                    } else {
-                        a.name == format!("SHA256SUMS-{}.txt", rel.tag_name)
+                    let named = match port_id {
+                        "lmb" => a.name == format!("LarpMoreBetter-{ver}.SHA256SUMS.txt"),
+                        "bogdy" => a.name == "SHA256.txt",
+                        "hustler" => a.name == format!("SHA256SUMS-{}.txt", rel.tag_name),
+                        _ => false,
                     };
-                    (plain || named)
-                        && a.browser_download_url == format!("{base}/{}", a.name)
+                    (plain || named) && a.browser_download_url == format!("{base}/{}", a.name)
+                        || (plain && port_id == "coroq"
+                            && a.browser_download_url == format!(
+                                "{GTA_HUB}/{COROQ_REPO}/raw/branch/downloads/{}/SHA256SUMS.txt",
+                                rel.tag_name
+                            ))
                 } else {
                     plain
                 }
@@ -419,6 +450,7 @@ pub fn check_port_update(
         has_update: false,
         is_installed,
         is_prerelease: false,
+        discontinued: port_id == "vodka",
         download_url: String::new(),
         asset_name: String::new(),
         size_bytes: 0,
@@ -429,17 +461,28 @@ pub fn check_port_update(
         error: String::new(),
     };
 
+    if info.discontinued {
+        info.release_url = VODKA_STATUS_URL.to_string();
+        return info;
+    }
+    if is_legacy_port(port_id) {
+        return info;
+    }
+
     let agent = http_agent();
 
     let result: Result<(String, String, String, u64, String, String, String, bool, String), String> =
         match port_id {
-            "gimzzy" | "hustler" | "vodka" => {
-                let repo = match port_id {
-                    "hustler" => HUSTLER_REPO,
-                    "vodka" => "skuza/vodka",
-                    _ => "gimzzy/GimzzyLarp",
+            "hustler" | "rdna" | "coroq" | "darner" | "bogdy" | "cnf" => {
+                let (origin, repo) = match port_id {
+                    "hustler" => (GTA_HUB, HUSTLER_REPO),
+                    "rdna" => (GTA_HUB, RDNA_REPO),
+                    "coroq" => (GTA_HUB, COROQ_REPO),
+                    "darner" => (GTA_HUB, DARNER_REPO),
+                    "bogdy" => (BOGDY_ORIGIN, BOGDY_REPO),
+                    _ => (LARPCITY_ORIGIN, LARPCITY_REPO),
                 };
-                let api = format!("{GTA_HUB}/api/v1/repos/{repo}/releases?limit=10");
+                let api = format!("{origin}/api/v1/repos/{repo}/releases?limit=10");
                 agent
                     .get(&api)
                     .call()
@@ -449,21 +492,12 @@ pub fn check_port_update(
                             .map_err(|e| format!("{} release data error: {}", port_display_name(port_id), e))
                     })
                     .and_then(|rels| {
-                        select_best_release(&agent, rels, port_id, "", include_prereleases)
+                        // The direct LarpCity adapter follows the stable Windows NVIDIA ZIP.
+                        select_best_release(&agent, rels, port_id, "", include_prereleases && port_id != "cnf")
                     })
             }
-            "darner" | "dagorhir" | "cnf" | "lmb" => {
-                let slug = match port_id {
-                    "darner" => "tyr0nsur/Darner",
-                    "lmb" => LMB_REPO,
-                    "dagorhir" => "dagorhir-larpiest/dagorhir",
-                    _ => "larpcity/larp",
-                };
-                let dagorhir_variant = if port_id == "dagorhir" {
-                    detect_cpu_info().dagorhir_variant
-                } else {
-                    String::new()
-                };
+            "lmb" | "suspect" => {
+                let slug = if port_id == "lmb" { LMB_REPO } else { SUSPECT_REPO };
                 // The releases list includes prereleases.
                 let api = format!("https://api.github.com/repos/{}/releases?per_page=10", slug);
                 let primary = agent
@@ -480,7 +514,7 @@ pub fn check_port_update(
                             &agent,
                             rels,
                             port_id,
-                            &dagorhir_variant,
+                            "",
                             include_prereleases,
                         )
                     });
@@ -494,21 +528,7 @@ pub fn check_port_update(
                             .map_err(|e| format!("LMB mirror release data error: {e}"))
                             .and_then(|rels| select_best_release(&agent, rels, port_id, "", include_prereleases));
                     }
-                    github_release_via_redirect(&agent, slug, port_id).map(
-                        |(ver, url, name, sz, sha, rurl)| {
-                            (
-                                ver,
-                                url,
-                                name,
-                                sz,
-                                sha,
-                                String::new(),
-                                rurl,
-                                false,
-                                String::new(),
-                            )
-                        },
-                    )
+                    Err(err)
                 })
             }
             _ => Err("Unknown port id".to_string()),
@@ -665,6 +685,12 @@ pub fn install_or_update_port<F>(
 where
     F: FnMut(&str, u32),
 {
+    if port_id == "vodka" {
+        return Err("VODKA is discontinued. Installed copies can still be launched.".to_string());
+    }
+    if is_legacy_port(port_id) {
+        return Err("This port is available for existing installations only.".to_string());
+    }
     assert_no_game_running()?;
     if game_exe.is_empty() || !Path::new(game_exe).is_file() {
         return Err("Select game_scarlett_master.exe first.".to_string());
@@ -675,6 +701,12 @@ where
     let release = check_port_update(port_id, &profile.version, is_installed, include_prereleases);
     if !release.error.is_empty() {
         return Err(release.error);
+    }
+    if is_installed && is_newer_version(&release.latest_version, &profile.version) {
+        return Ok(format!(
+            "{} v{} is newer than the selected release.",
+            port_display_name(port_id), profile.version
+        ));
     }
     if is_installed && !release.has_update && profile.version == release.latest_version {
         if test_port_files(port_id, &profile.root).is_ok() {
@@ -1345,6 +1377,23 @@ mod tests {
         verify_live_package("lmb");
     }
 
+    #[test]
+    fn discontinued_vodka_has_no_update_or_download() {
+        let release = check_port_update("vodka", "0.9.2", true, true);
+        assert!(release.discontinued && release.is_installed);
+        assert!(!release.has_update && release.download_url.is_empty());
+        assert_eq!(release.release_url, crate::config::VODKA_STATUS_URL);
+    }
+
+    #[test]
+    #[ignore = "Downloads the newly supported Windows packages"]
+    fn verifies_ranked_windows_releases() {
+        for id in ["bogdy", "coroq", "suspect", "rdna", "darner", "cnf"] {
+            eprintln!("Checking {id}");
+            verify_live_package(id);
+        }
+    }
+
     fn verify_live_package(id: &str) {
         let release = check_port_update(id, "", false, false);
         assert!(release.error.is_empty(), "{}", release.error);
@@ -1352,20 +1401,31 @@ mod tests {
 
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let work = std::env::temp_dir().join(format!("viceports-{id}-{nonce}"));
+        let work = std::env::temp_dir().join(format!("{id}-viceports-check-{nonce}"));
         fs::create_dir(&work).unwrap();
         let result = (|| -> Result<(), String> {
-            let zip = work.join("download.zip");
+            let package = work.join("package");
+            let is_exe = release.asset_name.ends_with(".exe");
+            let archive = if is_exe {
+                fs::create_dir(&package).map_err(|e| e.to_string())?;
+                package.join(&release.asset_name)
+            } else {
+                work.join("download.zip")
+            };
             let (size, sha) = download_with_progress(
-                &release.download_url, &zip, release.size_bytes, |_, _| {},
+                &release.download_url, &archive, release.size_bytes, |_, _| {},
             )?;
             if size != release.size_bytes || !sha.eq_ignore_ascii_case(&release.sha256) {
                 return Err("The download did not match the release metadata.".to_string());
             }
-            let package = work.join("package");
-            safe_extract_port_zip(&zip, &package)?;
+            if !is_exe {
+                safe_extract_port_zip(&archive, &package)?;
+            }
             let root = find_installed_package(&package, id)
                 .ok_or_else(|| "The port binaries were not detected.".to_string())?;
+            if id == "rdna" {
+                assert!(crate::config::find_port(&root, "vodka").is_none());
+            }
             if id == "lmb" {
                 assert!(crate::config::find_port(&root, "cnf").is_none());
                 assert_eq!(crate::config::get_port_version(id, &root), release.latest_version);

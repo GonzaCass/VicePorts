@@ -1,6 +1,6 @@
 [package]
 name = "vice-ports"
-version = "3.2.0"
+version = "3.3.0"
 edition = "2021"
 description = "Vice Ports — Portable GTA VI Xbox-to-PC Port Launcher with F10 settings, save manager, graphics presets and auto-updates"
 license = "MIT"

@@ -22,7 +22,7 @@ import type {
   SaveSummary,
   TranslatedExitError,
 } from "@/lib/types";
-import { PORT_NAMES, PORT_ORDER, usesNativeLauncher } from "@/lib/types";
+import { PORT_NAMES, PORT_ORDER, usesNativeLauncher, canUpdatePort } from "@/lib/types";
 import { TitleBar } from "@/components/TitleBar";
 import { Sidebar } from "@/components/Sidebar";
 import { PlayPage } from "@/components/PlayPage";
@@ -48,6 +48,10 @@ export default function App() {
     vodka: {},
     hustler: {},
     lmb: {},
+    bogdy: {},
+    coroq: {},
+    suspect: {},
+    rdna: {},
     darner: {},
     dagorhir: {},
     gimzzy: {},
@@ -378,9 +382,10 @@ export default function App() {
     };
 
     const nextIni: Record<string, string> = {};
-    for (const item of F10_CATALOG) nextIni[item.key] = "default";
+    const supported = new Set(F10_CATALOG.filter((item) => item.ports.includes(pid)).map((item) => item.key));
+    for (const key of supported) nextIni[key] = "default";
     for (const [k, v] of Object.entries(pr.ini || {})) {
-      if (k.toLowerCase() === "resolution") continue;
+      if (!supported.has(k)) continue;
       nextIni[k] = v;
     }
     nextIni.frame_rate = pr.fps;
@@ -421,9 +426,10 @@ export default function App() {
     };
 
     const nextIni: Record<string, string> = {};
-    for (const item of F10_CATALOG) nextIni[item.key] = "default";
+    const supported = new Set(F10_CATALOG.filter((item) => item.ports.includes(pid)).map((item) => item.key));
+    for (const key of supported) nextIni[key] = "default";
     for (const [k, v] of Object.entries(cp.ini || {})) {
-      if (k.toLowerCase() === "resolution") continue;
+      if (!supported.has(k)) continue;
       nextIni[k] = v;
     }
     if (preservedIniRes) nextIni.resolution = preservedIniRes;
@@ -473,7 +479,7 @@ export default function App() {
   };
 
   const handleUpdatePort = async (pid: PortId) => {
-    if (busy) return;
+    if (busy || !canUpdatePort(pid)) return;
     try {
       setBusy(true);
       setProgress({ message: `${t("checking")} (${PORT_NAMES[pid]})...`, percent: 5 });
@@ -543,7 +549,7 @@ export default function App() {
         currentPage={page}
         onPageChange={(nextPage) => {
           if (usesNativeLauncher(activePort) && (nextPage === "f10" || nextPage === "controls")) {
-            toast.info(t(activePort === "lmb" ? "lmbSetup" : "hustlerSetup"));
+            toast.info(t(`${activePort}Setup`));
             return;
           }
           setPage(nextPage);
@@ -602,6 +608,7 @@ export default function App() {
               }}
               onOpenSavePresetModal={() => setPresetModalOpen(true)}
               onPlay={handlePlay}
+              onOpenUrl={(url) => invoke("open_url", { url }).catch(() => {})}
               onUpdatePort={handleUpdatePort}
               onQuickBackup={async () => {
                 try {
@@ -653,7 +660,9 @@ export default function App() {
               onResetAll={async () => {
                 if (!window.confirm(t("confirmResetF10"))) return;
                 const reset: Record<string, string> = {};
-                for (const item of F10_CATALOG) reset[item.key] = "default";
+                for (const item of F10_CATALOG) {
+                  if (item.ports.includes(activePort)) reset[item.key] = "default";
+                }
                 if (activeIni.resolution) reset.resolution = activeIni.resolution;
                 setIniByPort((p) => ({ ...p, [activePort]: reset }));
                 await updateProfile({ ActivePreset: "console_default" });
@@ -876,7 +885,6 @@ export default function App() {
               }}
               onInstallLauncherUpdate={() => triggerLauncherUpdate()}
               onUpdatePort={handleUpdatePort}
-              onInstallRuntimes={handleInstallRuntimes}
               onApplyNvProfile={handleApplyNvProfile}
               onOpenLog={(id) =>
                 invoke("open_log_file", { port_id: id }).catch((e) =>

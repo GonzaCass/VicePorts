@@ -24,6 +24,8 @@ pub fn is_game_running() -> bool {
             || txt.contains("\"jiangche-hustler.exe\"")
             || txt.contains("\"larp.exe\"")
             || txt.contains("\"larp-znver5.exe\"")
+            || txt.contains("\"victory-amd.exe\"")
+            || txt.contains("\"vodka-znver5.exe\"")
             || txt.contains("\"game_scarlett_master.exe\"");
     }
     false
@@ -396,6 +398,7 @@ pub fn open_native_port(id: &str, profile: &PortProfile, game_exe: &str) -> Resu
     match id {
         "hustler" => seed_hustler_paths(game_dir)?,
         "lmb" => seed_lmb_path(Path::new(&profile.root), game_dir)?,
+        "rdna" | "bogdy" | "suspect" | "coroq" => {},
         _ => return Err("Unknown native launcher.".to_string()),
     }
 

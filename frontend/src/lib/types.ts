@@ -1,11 +1,15 @@
-export type PortId = "vodka" | "lmb" | "hustler" | "darner" | "dagorhir" | "gimzzy" | "cnf";
+export type PortId = "vodka" | "bogdy" | "coroq" | "suspect" | "rdna" | "lmb" | "hustler" | "darner" | "dagorhir" | "gimzzy" | "cnf";
 export type PageId = "play" | "f10" | "controls" | "saves" | "updates" | "logs" | "about";
 export type Lang = "es" | "en";
 
-export const PORT_ORDER: PortId[] = ["vodka", "lmb", "hustler", "darner", "dagorhir", "gimzzy", "cnf"];
+export const PORT_ORDER: PortId[] = ["bogdy", "lmb", "coroq", "darner", "suspect", "rdna", "cnf", "hustler", "vodka", "dagorhir", "gimzzy"];
 
 export const PORT_NAMES: Record<PortId, string> = {
   vodka: "VODKA",
+  bogdy: "VIctory Bogdy",
+  coroq: "Coroq",
+  suspect: "VIctory Suspect",
+  rdna: "VODKA-RDNA",
   hustler: "JiangChe Hustler",
   lmb: "Larp More Better",
   darner: "DARNER",
@@ -14,10 +18,26 @@ export const PORT_NAMES: Record<PortId, string> = {
   cnf: "CNF / LarpCity",
 };
 
-type NativePortId = "hustler" | "lmb";
+type NativePortId = "hustler" | "lmb" | "bogdy" | "coroq" | "suspect" | "rdna";
 
 export function usesNativeLauncher(id: PortId): id is NativePortId {
-  return id === "hustler" || id === "lmb";
+  return id === "hustler" || id === "lmb" || id === "bogdy" || id === "coroq" || id === "suspect" || id === "rdna";
+}
+
+export const VODKA_STATUS_URL = "https://portwatch-6.com/guides/vodka-launcher/";
+
+export function isLegacyPort(id: PortId) {
+  return id === "dagorhir" || id === "gimzzy";
+}
+
+export function canUpdatePort(id: PortId) {
+  return id !== "vodka" && !isLegacyPort(id);
+}
+
+export function visiblePorts(state: LauncherState, showVodka = false) {
+  return PORT_ORDER.filter((id) =>
+    canUpdatePort(id) || !!state[id].Root || id === state.Selected || (showVodka && id === "vodka")
+  );
 }
 
 export const PORT_BADGES: Record<Exclude<PortId, NativePortId>, string> = {
@@ -82,6 +102,10 @@ export interface LauncherState {
   vodka: PortProfile;
   hustler: PortProfile;
   lmb: PortProfile;
+  bogdy: PortProfile;
+  coroq: PortProfile;
+  suspect: PortProfile;
+  rdna: PortProfile;
   darner: PortProfile;
   dagorhir: PortProfile;
   gimzzy: PortProfile;
@@ -154,6 +178,7 @@ export interface PortUpdateInfo {
   has_update: boolean;
   is_installed: boolean;
   is_prerelease?: boolean;
+  discontinued?: boolean;
   download_url: string;
   asset_name: string;
   size_bytes: number;
