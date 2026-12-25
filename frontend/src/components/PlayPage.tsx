@@ -29,7 +29,7 @@ import { PORT_BADGES, PORT_NAMES, usesNativeLauncher, visiblePorts, canUpdatePor
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle, Input, Select, Switch } from "@/components/ui/primitives";
 import { cn, formatBytes } from "@/lib/utils";
 import { useState } from "react";
-import { PortBenchmark } from "@/components/PortBenchmark";
+import { PortBenchmark, PortBenchmarkSummary } from "@/components/PortBenchmark";
 
 interface PlayPageProps {
   version: string;
@@ -303,52 +303,56 @@ export function PlayPage({
               key={id}
               type="button"
               onClick={() => onSelectPort(id)}
+              aria-pressed={isSelected}
               className={cn(
-                "group relative flex items-center gap-3 rounded-xl border p-3 text-left transition-all cursor-pointer bg-card hover:border-primary/50",
+                "group flex min-w-0 flex-col gap-3 rounded-xl border p-3 text-left transition-all cursor-pointer bg-card hover:border-primary/50",
                 isSelected
                   ? "border-primary ring-2 ring-primary/20 bg-primary/[0.06]"
                   : "border-border"
               )}
             >
-              {usesNativeLauncher(id) ? (
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-primary/10 text-primary">
-                  <Zap className="h-5 w-5" aria-hidden="true" />
-                </span>
-              ) : (
-                <img
-                  src={PORT_BADGES[id]}
-                  alt=""
-                  className="w-10 h-10 rounded-lg object-cover border border-border shrink-0"
-                />
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-bold truncate">
-                    {id === "cnf" ? "CNF" : PORT_NAMES[id]}
+              <div className="flex w-full min-w-0 flex-1 items-start gap-2.5">
+                {usesNativeLauncher(id) ? (
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-primary/10 text-primary">
+                    <Zap className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  {id === "vodka" && <Badge variant="warning">{t("discontinued")}</Badge>}
-                  {id === "darner" && (
-                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-500">
-                      DLSS 5
-                    </span>
-                  )}
-                  {id === "dagorhir" && (
-                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-500">
-                      {cpu.is_zen5 ? "ZEN 5" : "0.1%"}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                  <span className="text-[11px] font-mono text-muted-foreground truncate">
-                    {!p.Root ? t("notDetected") : p.Version ? `v${p.Version}` : t("detected")}
-                  </span>
-                </div>
-                {upd?.has_update && (
-                  <span className="inline-block mt-1 text-[10px] font-mono font-bold text-emerald-500">
-                    ↑ v{upd.latest_version}
-                  </span>
+                ) : (
+                  <img
+                    src={PORT_BADGES[id]}
+                    alt=""
+                    className="w-10 h-10 rounded-lg object-cover border border-border shrink-0"
+                  />
                 )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="text-sm font-bold leading-tight break-words">
+                      {id === "cnf" ? "CNF" : PORT_NAMES[id]}
+                    </span>
+                    {id === "vodka" && <Badge variant="warning">{t("discontinued")}</Badge>}
+                    {id === "darner" && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-500">
+                        DLSS 5
+                      </span>
+                    )}
+                    {id === "dagorhir" && (
+                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-500">
+                        {cpu.is_zen5 ? "ZEN 5" : "0.1%"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    <span className="text-[11px] font-mono text-muted-foreground truncate">
+                      {!p.Root ? t("notDetected") : p.Version ? `v${p.Version}` : t("detected")}
+                    </span>
+                  </div>
+                  {upd?.has_update && (
+                    <span className="inline-block mt-1 text-[10px] font-mono font-bold text-emerald-500">
+                      ↑ v{upd.latest_version}
+                    </span>
+                  )}
+                </div>
               </div>
+              <PortBenchmarkSummary id={id} lang={lang} t={t} />
             </button>
           );
         })}

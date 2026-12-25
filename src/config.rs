@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "3.3.0";
+pub const APP_VERSION: &str = "3.3.1";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
 pub const PORT_ORDER: [&str; 11] = [
     "bogdy", "lmb", "coroq", "darner", "suspect", "rdna", "cnf", "hustler", "vodka", "dagorhir", "gimzzy",

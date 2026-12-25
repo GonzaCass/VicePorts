@@ -46,3 +46,39 @@ export function PortBenchmark({
     </div>
   );
 }
+
+export function PortBenchmarkSummary({
+  id,
+  lang,
+  t,
+}: {
+  id: PortId;
+  lang: Lang;
+  t: (key: string) => string;
+}) {
+  const { lab, fg } = PORT_FACTS[id];
+  const format = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
+  const metrics = [
+    { label: t("cardFpsWithoutFg"), fps: lab?.fps },
+    { label: t("cardFpsWithFg"), fps: fg?.displayed },
+  ];
+
+  return (
+    <span className="grid w-full grid-cols-2 gap-2 border-t border-border/70 pt-2">
+      {metrics.map(({ label, fps }) => (
+        <span key={label} className="min-w-0">
+          <span className="block text-[10px] leading-tight text-muted-foreground">{label}</span>
+          <span className="block text-xs font-semibold tabular-nums">
+            {fps === undefined ? (
+              <span className="text-muted-foreground" aria-label={t("fpsUnavailable")} title={t("fpsUnavailable")}>
+                —
+              </span>
+            ) : (
+              <>{format.format(fps)} <span className="text-[10px] font-normal">FPS</span></>
+            )}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
