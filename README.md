@@ -67,6 +67,10 @@ Select **Larp More Better** and use **Download port** to fetch the complete Wind
 
 The Windows selection follows the [PortWatch VI Lab](https://portwatch-vi.xyz/#race). PengVIn's upstream release targets Linux. Port cards show the GPU audience and the December 25 PortWatch Lab reference FPS with ray tracing enabled and frame generation off. When a separate FG result is available, its version, GPU, resolution and rendered/displayed FPS are identified.
 
+### VODKA forks
+
+**VODKA Continued** and **Tequila** are independent forks. **VIPT** is a path tracing pack that requires a working VODKA 0.9.1 or 0.9.2 installation and uses a separate copy of your save. The VODKA notice can be dismissed. The optional **Migrate to Continued with backup** action installs a separate copy and selects it, preserves the original VODKA installation, and saves a backup of the copied data, settings and profile next to the new package.
+
 ### Screenshots
 
 ![Play & Presets](docs/screenshot-play.png)

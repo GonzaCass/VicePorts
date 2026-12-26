@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{Read, Write};
+use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -224,7 +225,9 @@ fn github_release_via_redirect(
         .ok_or_else(|| "Could not resolve latest release tag on GitHub.".to_string())?
         .trim_end_matches('/')
         .to_string();
-    let asset_name = if port_id == "cnf" {
+    let asset_name = if port_id == "vipt" {
+        format!("VODKA-PathTracing-{}.zip", tag.trim_start_matches('v'))
+    } else if port_id == "cnf" {
         format!("larp-{}-windows-FULL.zip", tag)
     } else if port_id == "darner" {
         "darner.exe".to_string()
@@ -250,6 +253,10 @@ const BOGDY_ORIGIN: &str = "https://git.victorybogdy.com";
 const BOGDY_REPO: &str = "victory-bogdy/victory-bogdy";
 const COROQ_REPO: &str = "InternalEXE/coroq";
 const SUSPECT_REPO: &str = "DKSus17/Suspect";
+const VIPT_REPO: &str = "noasden/VIPT";
+const TEQUILA_REPO: &str = "recompdev/tequila";
+const TEQUILA_MIRROR: &str = "github/recompdev--tequila";
+const CONTINUED_REPO: &str = "ClemEsBot1/vodka-continued";
 const RDNA_REPO: &str = "VGLALALA/vodka-rdna";
 const DARNER_REPO: &str = "TrustNo1/Darner";
 const LARPCITY_ORIGIN: &str = "https://git.larpcity.xyz";
@@ -260,6 +267,9 @@ fn release_origins(id: &str) -> Vec<String> {
         "bogdy" => vec![format!("{BOGDY_ORIGIN}/{BOGDY_REPO}")],
         "coroq" => vec![format!("{GTA_HUB}/{COROQ_REPO}")],
         "suspect" => vec![format!("https://github.com/{SUSPECT_REPO}")],
+        "continued" => vec![format!("{GTA_HUB}/{CONTINUED_REPO}")],
+        "tequila" => vec![format!("https://github.com/{TEQUILA_REPO}"), format!("{GTA_HUB}/{TEQUILA_MIRROR}")],
+        "vipt" => vec![format!("https://github.com/{VIPT_REPO}")],
         "rdna" => vec![format!("{GTA_HUB}/{RDNA_REPO}")],
         "darner" => vec![format!("{GTA_HUB}/{DARNER_REPO}")],
         "cnf" => vec![format!("{LARPCITY_ORIGIN}/{LARPCITY_REPO}")],
@@ -267,6 +277,12 @@ fn release_origins(id: &str) -> Vec<String> {
         "lmb" => vec![format!("https://github.com/{LMB_REPO}"), format!("{GTA_HUB}/{LMB_MIRROR}")],
         _ => Vec::new(),
     }
+}
+
+fn release_version_tag(tag: &str) -> &str {
+    tag.strip_prefix("launcher-")
+        .or_else(|| tag.strip_prefix("vodka-continued-"))
+        .unwrap_or(tag)
 }
 
 fn pick_port_asset<'a>(
@@ -285,6 +301,13 @@ fn pick_port_asset<'a>(
         }
         "suspect" => rel.assets.iter()
             .find(|a| a.name == "VIctory-Suspect-Launcher.exe" && a.size > 0),
+        "continued" => rel.assets.iter().find(|a| a.name == "vodka-continued-win64.zip" && a.size > 0),
+        "tequila" => rel.assets.iter().find(|a| a.name == "tequila-win64.zip" && a.size > 0),
+        "vipt" => {
+            let version = rel.tag_name.strip_prefix('v')?;
+            let name = format!("VODKA-PathTracing-{version}.zip");
+            rel.assets.iter().find(|a| a.name == name && a.size > 0)
+        }
         "rdna" => rel.assets.iter().find(|a| a.name == "vodka-rdna-win64.zip" && a.size > 0),
         "hustler" => {
             let name = format!("JiangChe-Hustler-{}-win64.zip", rel.tag_name);
@@ -349,7 +372,7 @@ fn select_best_release(
         let Some(asset) = pick_port_asset(port_id, rel, dagorhir_variant) else {
             continue;
         };
-        let ver = rel.tag_name.strip_prefix("launcher-").unwrap_or(&rel.tag_name)
+        let ver = release_version_tag(&rel.tag_name)
             .trim_start_matches(|c| c == 'v' || c == 'V')
             .to_string();
         let take = match &best {
@@ -367,7 +390,7 @@ fn select_best_release(
     let origins = release_origins(port_id);
     let verified_base = if !origins.is_empty() {
         let tag = &rel.tag_name;
-        if !tag.strip_prefix("launcher-").unwrap_or(tag).starts_with('v')
+        if parse_ver_parts(release_version_tag(tag)).is_none()
             || !tag.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
         {
             return Err("Invalid port release tag.".to_string());
@@ -473,9 +496,10 @@ pub fn check_port_update(
 
     let result: Result<(String, String, String, u64, String, String, String, bool, String), String> =
         match port_id {
-            "hustler" | "rdna" | "coroq" | "darner" | "bogdy" | "cnf" => {
+            "hustler" | "rdna" | "coroq" | "darner" | "bogdy" | "cnf" | "continued" => {
                 let (origin, repo) = match port_id {
                     "hustler" => (GTA_HUB, HUSTLER_REPO),
+                    "continued" => (GTA_HUB, CONTINUED_REPO),
                     "rdna" => (GTA_HUB, RDNA_REPO),
                     "coroq" => (GTA_HUB, COROQ_REPO),
                     "darner" => (GTA_HUB, DARNER_REPO),
@@ -496,8 +520,13 @@ pub fn check_port_update(
                         select_best_release(&agent, rels, port_id, "", include_prereleases && port_id != "cnf")
                     })
             }
-            "lmb" | "suspect" => {
-                let slug = if port_id == "lmb" { LMB_REPO } else { SUSPECT_REPO };
+            "lmb" | "suspect" | "tequila" | "vipt" => {
+                let slug = match port_id {
+                    "lmb" => LMB_REPO,
+                    "tequila" => TEQUILA_REPO,
+                    "vipt" => VIPT_REPO,
+                    _ => SUSPECT_REPO,
+                };
                 // The releases list includes prereleases.
                 let api = format!("https://api.github.com/repos/{}/releases?per_page=10", slug);
                 let primary = agent
@@ -520,13 +549,23 @@ pub fn check_port_update(
                     });
 
                 primary.or_else(|err| {
-                    if port_id == "lmb" {
-                        let api = format!("{GTA_HUB}/api/v1/repos/{LMB_MIRROR}/releases?limit=10");
+                    if matches!(port_id, "lmb" | "tequila") {
+                        let mirror = if port_id == "lmb" { LMB_MIRROR } else { TEQUILA_MIRROR };
+                        let api = format!("{GTA_HUB}/api/v1/repos/{mirror}/releases?limit=10");
                         return agent.get(&api).call()
                             .map_err(|e| format!("{err}; GTA HUB: {e}"))?
                             .into_json::<Vec<GhRelease>>()
                             .map_err(|e| format!("LMB mirror release data error: {e}"))
                             .and_then(|rels| select_best_release(&agent, rels, port_id, "", include_prereleases));
+                    }
+                    if port_id == "vipt" {
+                        return github_release_via_redirect(&agent, slug, port_id)
+                            .and_then(|(ver, url, name, size, hash, release_url)| {
+                                if hash.len() != 64 {
+                                    return Err("VIPT's published SHA-256 is unavailable.".to_string());
+                                }
+                                Ok((ver, url, name, size, hash, String::new(), release_url, false, String::new()))
+                            });
                     }
                     Err(err)
                 })
@@ -675,6 +714,72 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn copy_vodka_backup_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(src).map_err(|e| e.to_string())?;
+    if meta.file_attributes() & 0x400 != 0 {
+        return Err(format!("Backup skipped because the source contains a reparse point: {}", src.display()));
+    }
+    if meta.is_file() {
+        return copy_dir_recursive(src, dst);
+    }
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        copy_vodka_backup_tree(&entry.path(), &dst.join(entry.file_name()))?;
+    }
+    Ok(())
+}
+
+pub fn migrate_vodka_to_continued(
+    original: &PortProfile,
+    target: &mut PortProfile,
+    game: &Path,
+) -> Result<PathBuf, String> {
+    assert_no_game_running()?;
+    let target_root = Path::new(&target.root);
+    let game_dir = game.parent().ok_or_else(|| "Game folder missing.".to_string())?;
+    let backup_dir = target_root.parent().ok_or_else(|| "Continued install folder missing.".to_string())?
+        .join("vodka-backup");
+    fs::create_dir(&backup_dir).map_err(|e| format!("Could not create the VODKA backup: {e}"))?;
+
+    let title = "7952987A";
+    let source_data = Path::new(&original.data).join(title);
+    let target_data = target_root.join("data");
+    if !original.data.is_empty() && source_data.is_dir() {
+        let backup = backup_dir.join("data").join(title);
+        copy_vodka_backup_tree(&source_data, &backup)?;
+        copy_vodka_backup_tree(&backup, &target_data.join(title))?;
+    }
+    let old_root = Path::new(&original.root);
+    for name in ["launcher-config.json", "bindings.ini"] {
+        let from = old_root.join(name);
+        if from.is_file() {
+            copy_vodka_backup_tree(&from, &backup_dir.join(name))?;
+            if name == "bindings.ini" {
+                copy_dir_recursive(&backup_dir.join(name), &target_root.join(name))?;
+            }
+        }
+    }
+    if !backup_dir.join("launcher-config.json").is_file() {
+        if let Some(roaming) = std::env::var_os("APPDATA") {
+            let global = PathBuf::from(roaming).join("app.skuza.vodka").join("launcher-config.json");
+            let is_original = fs::read(&global).ok()
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                .and_then(|cfg| cfg["paths"]["larpExe"].as_str().map(PathBuf::from))
+                .and_then(|exe| fs::canonicalize(exe).ok())
+                .is_some_and(|exe| fs::canonicalize(old_root.join("vodka.exe")).ok().as_ref() == Some(&exe));
+            if is_original {
+                copy_vodka_backup_tree(&global, &backup_dir.join("launcher-config.json"))?;
+            }
+        }
+    }
+    let profile_json = serde_json::to_vec_pretty(original).map_err(|e| e.to_string())?;
+    fs::write(backup_dir.join("vice-ports-profile.json"), profile_json).map_err(|e| e.to_string())?;
+    target.data = target_data.to_string_lossy().into_owned();
+    crate::launcher::seed_continued_config(target, game_dir)?;
+    Ok(backup_dir)
+}
+
 pub fn install_or_update_port<F>(
     port_id: &str,
     profile: &mut PortProfile,
@@ -802,6 +907,30 @@ where
     let new_root = find_installed_package(&extract_dir, port_id)
         .ok_or_else(|| "Release package does not contain the expected port executable.".to_string())?;
     let new_root = strip_verbatim_prefix(new_root);
+    if port_id == "continued" && !profile.root.is_empty() {
+        let previous = Path::new(&profile.root);
+        if profile.data.is_empty() && previous.join("data").is_dir() {
+            profile.data = previous.join("data").to_string_lossy().into_owned();
+        }
+        let config = previous.join("launcher-config.json");
+        if config.is_file() && !new_root.join("launcher-config.json").exists() {
+            let mut settings: serde_json::Value = serde_json::from_slice(
+                &fs::read(&config).map_err(|e| e.to_string())?
+            ).map_err(|e| e.to_string())?;
+            settings["paths"]["larpExe"] = serde_json::json!(new_root.join("vodka-continued.exe"));
+            let bytes = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
+            fs::write(new_root.join("launcher-config.json"), bytes).map_err(|e| e.to_string())?;
+        }
+    }
+    if port_id == "vipt" && !profile.root.is_empty() {
+        for item in ["config.json", "data", "settings-backup"] {
+            let from = Path::new(&profile.root).join(item);
+            let to = new_root.join(item);
+            if from.exists() && !to.exists() {
+                copy_dir_recursive(&from, &to)?;
+            }
+        }
+    }
 
     // Carry over optional runtimes for VODKA / Darner
     if port_id == "darner" && !profile.root.is_empty() {
@@ -1394,6 +1523,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn vodka_backup_has_independent_save_copies() {
+        use super::copy_vodka_backup_tree;
+        let work = std::env::temp_dir().join(format!("viceports-vodka-backup-{}", std::process::id()));
+        fs::create_dir(&work).unwrap();
+        let source = work.join("vodka");
+        let backup = work.join("backup");
+        let target = work.join("continued");
+        fs::create_dir_all(source.join("saves")).unwrap();
+        fs::write(source.join("saves").join("slot"), "original").unwrap();
+        let result = (|| -> Result<(), String> {
+            copy_vodka_backup_tree(&source, &backup)?;
+            copy_vodka_backup_tree(&backup, &target)?;
+            fs::write(target.join("saves").join("slot"), "migrated").map_err(|e| e.to_string())?;
+            for dir in [&source, &backup] {
+                if fs::read_to_string(dir.join("saves").join("slot")).map_err(|e| e.to_string())? != "original" {
+                    return Err("Continued modified an original save or its backup.".to_string());
+                }
+            }
+            Ok(())
+        })();
+        fs::remove_dir_all(&work).unwrap();
+        result.unwrap();
+    }
+
+    #[test]
+    #[ignore = "Downloads the new VODKA fork packages"]
+    fn verifies_vodka_fork_packages() {
+        for id in ["continued", "tequila", "vipt"] {
+            eprintln!("Checking {id}");
+            verify_live_package(id);
+        }
+    }
+
     fn verify_live_package(id: &str) {
         let release = check_port_update(id, "", false, false);
         assert!(release.error.is_empty(), "{}", release.error);
@@ -1415,7 +1578,7 @@ mod tests {
             let (size, sha) = download_with_progress(
                 &release.download_url, &archive, release.size_bytes, |_, _| {},
             )?;
-            if size != release.size_bytes || !sha.eq_ignore_ascii_case(&release.sha256) {
+            if (release.size_bytes > 0 && size != release.size_bytes) || !sha.eq_ignore_ascii_case(&release.sha256) {
                 return Err("The download did not match the release metadata.".to_string());
             }
             if !is_exe {

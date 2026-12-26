@@ -1,8 +1,8 @@
-export type PortId = "vodka" | "bogdy" | "coroq" | "suspect" | "rdna" | "lmb" | "hustler" | "darner" | "dagorhir" | "gimzzy" | "cnf";
+export type PortId = "vodka" | "bogdy" | "coroq" | "suspect" | "rdna" | "continued" | "tequila" | "vipt" | "lmb" | "hustler" | "darner" | "dagorhir" | "gimzzy" | "cnf";
 export type PageId = "play" | "f10" | "controls" | "saves" | "updates" | "logs" | "about";
 export type Lang = "es" | "en";
 
-export const PORT_ORDER: PortId[] = ["bogdy", "lmb", "coroq", "darner", "suspect", "rdna", "cnf", "hustler", "vodka", "dagorhir", "gimzzy"];
+export const PORT_ORDER: PortId[] = ["bogdy", "lmb", "coroq", "darner", "suspect", "rdna", "cnf", "hustler", "continued", "tequila", "vipt", "vodka", "dagorhir", "gimzzy"];
 
 export const PORT_NAMES: Record<PortId, string> = {
   vodka: "VODKA",
@@ -10,6 +10,9 @@ export const PORT_NAMES: Record<PortId, string> = {
   coroq: "Coroq",
   suspect: "VIctory Suspect",
   rdna: "VODKA-RDNA",
+  continued: "VODKA Continued",
+  tequila: "Tequila",
+  vipt: "VIPT · Path Tracing",
   hustler: "JiangChe Hustler",
   lmb: "Larp More Better",
   darner: "DARNER",
@@ -18,10 +21,10 @@ export const PORT_NAMES: Record<PortId, string> = {
   cnf: "CNF / LarpCity",
 };
 
-type NativePortId = "hustler" | "lmb" | "bogdy" | "coroq" | "suspect" | "rdna";
+type NativePortId = "hustler" | "lmb" | "bogdy" | "coroq" | "suspect" | "rdna" | "continued" | "tequila" | "vipt";
 
 export function usesNativeLauncher(id: PortId): id is NativePortId {
-  return id === "hustler" || id === "lmb" || id === "bogdy" || id === "coroq" || id === "suspect" || id === "rdna";
+  return id === "hustler" || id === "lmb" || id === "bogdy" || id === "coroq" || id === "suspect" || id === "rdna" || id === "continued" || id === "tequila" || id === "vipt";
 }
 
 export const VODKA_STATUS_URL = "https://portwatch-6.com/guides/vodka-launcher/";
@@ -106,12 +109,16 @@ export interface LauncherState {
   coroq: PortProfile;
   suspect: PortProfile;
   rdna: PortProfile;
+  continued: PortProfile;
+  tequila: PortProfile;
+  vipt: PortProfile;
   darner: PortProfile;
   dagorhir: PortProfile;
   gimzzy: PortProfile;
   cnf: PortProfile;
   Language: string;
   AutoCheckPorts: boolean;
+  DismissedVodkaNotice: boolean;
   AutoCheckLauncher: boolean;
   AutoBackupOnLaunch: boolean;
   AutoSetupOnLaunch: boolean;

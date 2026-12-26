@@ -11,6 +11,7 @@ import {
   ArrowUpCircle,
   Shield,
   Zap,
+  X,
   Cpu,
 } from "lucide-react";
 import type {
@@ -56,6 +57,7 @@ interface PlayPageProps {
   onPlay: () => void;
   onOpenUrl: (url: string) => void;
   onUpdatePort: (id: PortId) => void;
+  onMigrateVodka: () => void;
   onQuickBackup: () => void;
   onOpenSaves: () => void;
   onJumpF10: () => void;
@@ -96,6 +98,7 @@ export function PlayPage({
   onPlay,
   onOpenUrl,
   onUpdatePort,
+  onMigrateVodka,
   onQuickBackup,
   onOpenSaves,
   onJumpF10,
@@ -255,15 +258,32 @@ export function PlayPage({
         </div>
       )}
 
-      {pid === "vodka" && (
+      {(pid === "vodka" || state.vodka.Root) && !state.DismissedVodkaNotice && (
         <Card className="border-amber-500/35">
-          <CardHeader>
-            <CardTitle>{t("vodkaDiscontinued")}</CardTitle>
-            <CardDescription>{t("vodkaDiscontinuedDetails")}</CardDescription>
+          <CardHeader className="flex flex-row justify-between gap-3">
+            <div>
+              <CardTitle>{t("vodkaForksTitle")}</CardTitle>
+              <CardDescription>{t("vodkaDiscontinuedDetails")}</CardDescription>
+            </div>
+            <Button variant="ghost" size="icon" aria-label={t("dismissVodkaNotice")} onClick={() => onUpdateState({ DismissedVodkaNotice: true })}>
+              <X className="h-4 w-4" />
+            </Button>
           </CardHeader>
-          <Button variant="outline" onClick={() => onOpenUrl(activeUpd?.release_url || VODKA_STATUS_URL)}>
-            {t("readVodkaNews")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {(["continued", "tequila", "vipt"] as const).map((id) => (
+              <Button key={id} variant="secondary" size="sm" onClick={() => onSelectPort(id)}>
+                {PORT_NAMES[id]}
+              </Button>
+            ))}
+            {state.vodka.Root && !state.continued.Root && (
+              <Button size="sm" disabled={busy || gameRunning || !state.Game} onClick={onMigrateVodka}>
+                {t("migrateVodka")}
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={() => onOpenUrl(portUpdates.vodka?.release_url || VODKA_STATUS_URL)}>
+              {t("readVodkaNews")}
+            </Button>
+          </div>
         </Card>
       )}
 
@@ -359,6 +379,11 @@ export function PlayPage({
       </div>
 
       <PortBenchmark id={pid} lang={lang} t={t} onOpenUrl={onOpenUrl} />
+      {pid === "continued" && state.DismissedVodkaNotice && state.vodka.Root && !state.continued.Root && (
+        <Button variant="outline" disabled={busy || gameRunning || !state.Game} onClick={onMigrateVodka}>
+          {t("migrateVodka")}
+        </Button>
+      )}
 
       {useNative && (
         <Card>

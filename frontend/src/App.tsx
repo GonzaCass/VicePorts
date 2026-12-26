@@ -48,6 +48,9 @@ export default function App() {
     vodka: {},
     hustler: {},
     lmb: {},
+    continued: {},
+    tequila: {},
+    vipt: {},
     bogdy: {},
     coroq: {},
     suspect: {},
@@ -478,7 +481,7 @@ export default function App() {
     }
   };
 
-  const handleUpdatePort = async (pid: PortId) => {
+  const handleUpdatePort = async (pid: PortId, migrateVodka = false) => {
     if (busy || !canUpdatePort(pid)) return;
     try {
       setBusy(true);
@@ -488,7 +491,7 @@ export default function App() {
         state: LauncherState;
         ini: Record<string, string>;
         saves: SaveSummary;
-      }>("update_port", { port_id: pid });
+      }>("update_port", { port_id: pid, migrate_vodka: migrateVodka });
       setState(res.state);
       stateRef.current = res.state;
       setIniByPort((p) => ({ ...p, [pid]: res.ini }));
@@ -610,6 +613,9 @@ export default function App() {
               onPlay={handlePlay}
               onOpenUrl={(url) => invoke("open_url", { url }).catch(() => {})}
               onUpdatePort={handleUpdatePort}
+              onMigrateVodka={() => {
+                if (window.confirm(t("confirmVodkaMigration"))) void handleUpdatePort("continued", true);
+              }}
               onQuickBackup={async () => {
                 try {
                   const res = await invoke<{ backup: BackupEntry; backups: BackupEntry[] }>(

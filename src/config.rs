@@ -3,10 +3,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const APP_VERSION: &str = "3.3.1";
+pub const APP_VERSION: &str = "3.4.0";
 pub const LAUNCHER_REPO: &str = "GonzaCass/VicePorts";
-pub const PORT_ORDER: [&str; 11] = [
-    "bogdy", "lmb", "coroq", "darner", "suspect", "rdna", "cnf", "hustler", "vodka", "dagorhir", "gimzzy",
+pub const PORT_ORDER: [&str; 14] = [
+    "bogdy", "lmb", "coroq", "darner", "suspect", "rdna", "cnf", "hustler", "continued", "tequila", "vipt", "vodka", "dagorhir", "gimzzy",
 ];
 
 pub const VODKA_STATUS_URL: &str = "https://portwatch-6.com/guides/vodka-launcher/";
@@ -18,6 +18,9 @@ pub fn is_legacy_port(id: &str) -> bool {
 pub fn port_display_name(id: &str) -> &'static str {
     match id {
         "vodka" => "VODKA",
+        "continued" => "VODKA Continued",
+        "tequila" => "Tequila",
+        "vipt" => "VIPT · Path Tracing",
         "bogdy" => "VIctory Bogdy",
         "coroq" => "Coroq",
         "suspect" => "VIctory Suspect",
@@ -247,6 +250,12 @@ pub struct LauncherState {
     pub suspect: PortProfile,
     #[serde(default)]
     pub rdna: PortProfile,
+    #[serde(default)]
+    pub continued: PortProfile,
+    #[serde(default)]
+    pub tequila: PortProfile,
+    #[serde(default)]
+    pub vipt: PortProfile,
     #[serde(rename = "darner", default)]
     pub darner: PortProfile,
     #[serde(rename = "dagorhir", default)]
@@ -259,6 +268,8 @@ pub struct LauncherState {
     pub language: String,
     #[serde(rename = "AutoCheckPorts", default = "default_true")]
     pub auto_check_ports: bool,
+    #[serde(rename = "DismissedVodkaNotice", default)]
+    pub dismissed_vodka_notice: bool,
     #[serde(rename = "AutoCheckLauncher", default = "default_true")]
     pub auto_check_launcher: bool,
     #[serde(rename = "AutoBackupOnLaunch", default = "default_true")]
@@ -289,12 +300,16 @@ impl Default for LauncherState {
             coroq: PortProfile::default(),
             suspect: PortProfile::default(),
             rdna: PortProfile::default(),
+            continued: PortProfile::default(),
+            tequila: PortProfile::default(),
+            vipt: PortProfile::default(),
             darner: PortProfile::default(),
             dagorhir: PortProfile::default(),
             gimzzy: PortProfile::default(),
             cnf: PortProfile::default(),
             language: default_language(),
             auto_check_ports: true,
+            dismissed_vodka_notice: false,
             auto_check_launcher: true,
             auto_backup_on_launch: true,
             auto_setup_on_launch: true,
@@ -317,6 +332,9 @@ impl LauncherState {
             "coroq" => &self.coroq,
             "suspect" => &self.suspect,
             "rdna" => &self.rdna,
+            "continued" => &self.continued,
+            "tequila" => &self.tequila,
+            "vipt" => &self.vipt,
             "darner" => &self.darner,
             "dagorhir" => &self.dagorhir,
             "gimzzy" => &self.gimzzy,
@@ -333,6 +351,9 @@ impl LauncherState {
             "coroq" => &mut self.coroq,
             "suspect" => &mut self.suspect,
             "rdna" => &mut self.rdna,
+            "continued" => &mut self.continued,
+            "tequila" => &mut self.tequila,
+            "vipt" => &mut self.vipt,
             "darner" => &mut self.darner,
             "dagorhir" => &mut self.dagorhir,
             "gimzzy" => &mut self.gimzzy,
@@ -391,6 +412,9 @@ pub fn get_port_exe(id: &str, root: &str) -> PathBuf {
         "coroq" => p.join("Coroq.exe"),
         "suspect" => p.join("VIctory-Suspect-Launcher.exe"),
         "rdna" => p.join("vodka-launcher.exe"),
+        "continued" => p.join("vodka-continued-launcher.exe"),
+        "tequila" => p.join("tequila-launcher.exe"),
+        "vipt" => p.join("launch.ps1"),
         "darner" => {
             if p.join("darner.exe").is_file() {
                 p.join("darner.exe")
@@ -414,7 +438,7 @@ pub fn get_port_exe(id: &str, root: &str) -> PathBuf {
 }
 
 pub fn uses_native_launcher(id: &str) -> bool {
-    matches!(id, "hustler" | "lmb" | "bogdy" | "coroq" | "suspect" | "rdna")
+    matches!(id, "hustler" | "lmb" | "bogdy" | "coroq" | "suspect" | "rdna" | "continued" | "tequila" | "vipt")
 }
 
 fn is_rdna_root(root: &Path) -> bool {
@@ -482,6 +506,17 @@ pub fn find_port(path: &Path, id: &str) -> Option<PathBuf> {
             }
             "bogdy" | "coroq" | "suspect" => {
                 if get_port_exe(id, &candidate.to_string_lossy()).is_file() {
+                    return Some(candidate);
+                }
+            }
+            "continued" | "tequila" | "vipt" => {
+                let launcher = get_port_exe(id, &candidate.to_string_lossy());
+                let required = match id {
+                    "continued" => "vodka-continued.exe",
+                    "tequila" => "tequila.exe",
+                    _ => "path-tracing-settings.ini",
+                };
+                if launcher.is_file() && candidate.join(required).is_file() {
                     return Some(candidate);
                 }
             }

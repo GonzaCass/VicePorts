@@ -347,11 +347,11 @@ fn handle_ipc_request(
                 if !config::uses_native_launcher(id) {
                     return Err("Unknown native launcher.".to_string());
                 }
-                let (profile, game) = {
+                let (profile, game, vodka) = {
                     let state = state_arc.lock().unwrap();
-                    (state.profile(id).clone(), state.game.clone())
+                    (state.profile(id).clone(), state.game.clone(), state.vodka.clone())
                 };
-                launcher::open_native_port(id, &profile, &game)?;
+                launcher::open_native_port(id, &profile, &game, &vodka)?;
                 Ok(json!({}))
             }
             "launch_port" => {
@@ -528,17 +528,29 @@ fn handle_ipc_request(
             }
             "update_port" => {
                 let port_id = payload["port_id"].as_str().unwrap_or("vodka").to_string();
-                let (mut profile, game_exe, include_pre) = {
+                let migrate_vodka = port_id == "continued" && payload["migrate_vodka"].as_bool() == Some(true);
+                let (mut profile, game_exe, include_pre, old_vodka) = {
                     let st = state_arc.lock().unwrap();
                     (
                         st.profile(&port_id).clone(),
                         st.game.clone(),
                         st.include_prereleases,
+                        st.vodka.clone(),
                     )
                 };
+                if migrate_vodka {
+                    assert_no_game_running()?;
+                    if find_port(Path::new(&old_vodka.root), "vodka").is_none() {
+                        return Err("Select an installed VODKA folder before migrating.".to_string());
+                    }
+                    if find_port(Path::new(&profile.root), "continued").is_some() {
+                        return Err("VODKA Continued already has an installation. Import saved games from its Saves page.".to_string());
+                    }
+                    profile = config::PortProfile::default();
+                }
                 let proxy_p = proxy.clone();
                 let pid_p = port_id.clone();
-                let msg = updater::install_or_update_port(
+                let mut msg = updater::install_or_update_port(
                     &port_id,
                     &mut profile,
                     &game_exe,
@@ -551,7 +563,14 @@ fn handle_ipc_request(
                         );
                     },
                 )?;
+                if migrate_vodka {
+                    let backup = updater::migrate_vodka_to_continued(&old_vodka, &mut profile, Path::new(&game_exe))?;
+                    msg = format!("{msg} VODKA backup: {}", backup.display());
+                }
                 let mut st = state_arc.lock().unwrap();
+                if migrate_vodka {
+                    st.selected = "continued".to_string();
+                }
                 *st.profile_mut(&port_id) = profile.clone();
                 save_state(&st)?;
                 let ini = read_settings_ini(&profile.data);

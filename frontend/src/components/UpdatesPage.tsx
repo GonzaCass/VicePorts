@@ -314,7 +314,7 @@ export function UpdatesPage({
                     </div>
 
                     <PortBenchmark id={id} lang={lang} t={t} onOpenUrl={onOpenUrl} />
-                    {id === "vodka" && <p className="text-xs text-muted-foreground">{t("vodkaDiscontinuedDetails")}</p>}
+                    {id === "vodka" && !state.DismissedVodkaNotice && <p className="text-xs text-muted-foreground">{t("vodkaDiscontinuedDetails")}</p>}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                       <div className="rounded-md bg-secondary/40 px-2.5 py-1.5 truncate">
                         <span className="text-muted-foreground mr-1.5 font-semibold">Root:</span>

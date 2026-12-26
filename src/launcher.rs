@@ -26,6 +26,9 @@ pub fn is_game_running() -> bool {
             || txt.contains("\"larp-znver5.exe\"")
             || txt.contains("\"victory-amd.exe\"")
             || txt.contains("\"vodka-znver5.exe\"")
+            || txt.contains("\"vodka-continued.exe\"")
+            || txt.contains("\"tequila.exe\"")
+            || txt.contains("\"vodka-continued-launcher.exe\"")
             || txt.contains("\"game_scarlett_master.exe\"");
     }
     false
@@ -386,7 +389,9 @@ pub fn prepare_and_spawn_port(
         .map_err(|e| format!("Failed to start {}: {}", id, e))
 }
 
-pub fn open_native_port(id: &str, profile: &PortProfile, game_exe: &str) -> Result<(), String> {
+pub fn open_native_port(
+    id: &str, profile: &PortProfile, game_exe: &str, vodka: &PortProfile,
+) -> Result<(), String> {
     assert_no_game_running()?;
     test_port_files(id, &profile.root)?;
     let game = Path::new(game_exe);
@@ -398,7 +403,9 @@ pub fn open_native_port(id: &str, profile: &PortProfile, game_exe: &str) -> Resu
     match id {
         "hustler" => seed_hustler_paths(game_dir)?,
         "lmb" => seed_lmb_path(Path::new(&profile.root), game_dir)?,
-        "rdna" | "bogdy" | "suspect" | "coroq" => {},
+        "continued" => seed_continued_config(profile, game_dir)?,
+        "vipt" => return open_vipt(profile, game, vodka),
+        "rdna" | "bogdy" | "suspect" | "coroq" | "tequila" => {},
         _ => return Err("Unknown native launcher.".to_string()),
     }
 
@@ -407,6 +414,55 @@ pub fn open_native_port(id: &str, profile: &PortProfile, game_exe: &str) -> Resu
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Could not open the port launcher: {e}"))
+}
+
+pub fn seed_continued_config(profile: &PortProfile, game_dir: &Path) -> Result<(), String> {
+    let root = Path::new(&profile.root);
+    let config = root.join("launcher-config.json");
+    let data = if profile.data.is_empty() { root.join("data") } else { PathBuf::from(&profile.data) };
+    let cache = crate::config::root_state_dir().join("Cache").join("continued");
+    if config.is_file() { return Ok(()); }
+    fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+    let state = serde_json::json!({"paths": {
+        "gameDir": game_dir, "dataDir": data, "cacheDir": cache,
+        "larpExe": root.join("vodka-continued.exe")
+    }});
+    match OpenOptions::new().write(true).create_new(true).open(&config) {
+        Ok(mut file) => {
+            if let Err(e) = serde_json::to_writer_pretty(&mut file, &state) {
+                drop(file);
+                let _ = fs::remove_file(config);
+                return Err(format!("Could not initialize the Continued profile: {e}"));
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(format!("Could not initialize the Continued profile: {e}")),
+    }
+    Ok(())
+}
+
+fn open_vipt(profile: &PortProfile, game: &Path, vodka: &PortProfile) -> Result<(), String> {
+    if find_port(Path::new(&vodka.root), "vodka").is_none()
+        || (!vodka.version.is_empty() && !matches!(vodka.version.trim_start_matches('v'), "0.9.1" | "0.9.2"))
+    {
+        return Err("VIPT requires a working VODKA 0.9.1 or 0.9.2 installation.".to_string());
+    }
+    let root = Path::new(&profile.root);
+    let mut cmd = Command::new("powershell.exe");
+    cmd.current_dir(root).creation_flags(0x00000010)
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(root.join("launch.ps1"));
+    if !root.join("config.json").is_file() {
+        let cache = crate::config::root_state_dir().join("Cache").join("vipt");
+        fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+        cmd.arg("-Game").arg(game).arg("-Vodka").arg(&vodka.root).arg("-Cache").arg(cache);
+        if Path::new(&vodka.data).is_dir() {
+            cmd.arg("-Save").arg(&vodka.data);
+        }
+    }
+    cmd.args(["-After", "1"]).spawn().map(|_| ())
+        .map_err(|e| format!("Could not open VIPT: {e}"))
 }
 
 fn seed_hustler_paths(game_dir: &Path) -> Result<(), String> {
